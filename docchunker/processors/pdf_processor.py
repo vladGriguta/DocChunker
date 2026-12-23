@@ -2,6 +2,8 @@
 Processor for PDF documents.
 """
 
+from __future__ import annotations
+
 from typing import BinaryIO
 from docchunker.models.chunk import Chunk
 from docchunker.processors.base_processor import BaseProcessor

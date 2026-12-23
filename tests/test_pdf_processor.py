@@ -186,7 +186,7 @@ def test_process_document_bytes_empty_content():
     chunker = DocChunker()
     
     # This should raise an error since empty bytes won't be a valid PDF
-    with pytest.raises(Exception):  # PyPDF will raise some exception for invalid content
+    with pytest.raises(Exception):
         chunker.process_document_bytes(b"", "pdf")
 
 

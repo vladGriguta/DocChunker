@@ -1,419 +1,459 @@
 """
-PDF parser that extracts structured content from PDF documents.
+PDF parser that rebuilds the structure of a document from its pages.
 
-This parser attempts to detect document structure (headings, lists, tables, paragraphs)
-from PDF text and formatting information, returning the same hierarchical format as DocxParser.
-Uses PyMuPDF (fitz) for rich formatting extraction with fallback to PyPDF.
+Headings, lists, tables and paragraphs come out in the same hierarchical format
+as from DocxParser. Text is read with pdfplumber, which like every other
+dependency of this library has a permissive licence.
 """
 
-from typing import Any, Union, BinaryIO, Optional
+from __future__ import annotations
+
+import copy
 import re
-import statistics
+import warnings
+from collections import Counter
+from typing import Any, BinaryIO, Optional, Union
 
-# Try PyMuPDF first for rich formatting, fallback to PyPDF
-try:
-    import fitz  # PyMuPDF
-    HAS_PYMUPDF = True
-except ImportError:
-    HAS_PYMUPDF = False
+import pdfplumber
+from pdfplumber.utils import extract_text, extract_words
 
-from pypdf import PdfReader
+from docchunker.processors.hierarchy import build_hierarchy
+from docchunker.processors.pdf_layout import (
+    Line,
+    Paragraph,
+    body_size,
+    goes_on,
+    join_lines,
+    mark_unreadable,
+    open_tables,
+    reading_regions,
+    region_lines,
+    same_paragraph,
+    split_off_slanted,
+    usual_leading,
+    without_doubles,
+    words_of,
+)
+from docchunker.processors.pdf_second_reader import SecondReader, rebuild
+from docchunker.processors.tables import MergedCell, TableRow, repeat_below, table_element
+from docchunker.utils.text_utils import PAGE_NUMBER
 
 # Whitespace-like characters PDF exporters insert around list markers
 # (regular whitespace plus zero-width/non-breaking characters such as U+200B).
 _MARKER_WS = "\\s\u200b\u200e\u200f\u00a0\ufeff"
 # A line starting with one of these characters is a bullet list item.
-_BULLET_CHARS = "\u2022\u25cf\u25cb\u25aa\u25ab\u25e6\u2023\u25b8\u25b6\u25ba\u2043*\u2013\\-"
-BULLET_ITEM_RE = re.compile(rf"^[{_MARKER_WS}]*[{_BULLET_CHARS}][{_MARKER_WS}]+(\S.*)$")
-NUMBERED_ITEM_RE = re.compile(rf"^[{_MARKER_WS}]*\d{{1,3}}[.)][{_MARKER_WS}]+(\S.*)$")
+# The last one stands for a letter of a font that does not say what it draws:
+# alone in front of a line, that is a bullet.
+_BULLET_CHARS = "•●○▪▫◦‣▸▶►⁃■□◆◇➢➤➔✓✔✗✘·*–\\-−\uf0b7\uf0a7\uf0d8\uf0fc\ufffd"
+BULLET_ITEM_RE = re.compile(rf"^[{_MARKER_WS}]*[{_BULLET_CHARS}][{_MARKER_WS}]+(\S.*)$", re.DOTALL)
+NUMBERED_ITEM_RE = re.compile(rf"^[{_MARKER_WS}]*(\d{{1,3}}[.)])[{_MARKER_WS}]+(\S.*)$", re.DOTALL)
+_SECTION_NUMBER = re.compile(r"^(\d{1,2}(?:\.\d{1,2})*)\.?\s+\S")
+_CONTENTS_LINE = re.compile(r"(?:[.…·_]\s?){4,}\s*\d+$")
+
+#: One item of a page: a paragraph of text or a table.
+_Item = Union[Paragraph, "dict[str, Any]"]
 
 
 class PdfParser:
     """Parses PDF documents to a hierarchical structure of elements."""
 
-    def __init__(self):
-        self.current_heading_level = 0
-        # Font size thresholds for heading detection
-        self.heading_font_threshold = 1.15  # Fonts 15% larger than average = headings
-        self.use_pymupdf = HAS_PYMUPDF
-        
+    #: Text this much larger than the body text is a heading.
+    HEADING_SIZE_RATIO = 1.15
+    #: Longer than this, large or bold text is a paragraph.
+    MAX_HEADING_LENGTH = 150
+    MAX_HEADING_LEVEL = 6
+
     def apply(self, file_input: Union[str, BinaryIO]) -> list[dict[str, Any]]:
         """Parse PDF and return a hierarchical list of element dictionaries.
-        
+
         Args:
             file_input: Either a file path (str) or a file-like object (BinaryIO)
+
+        Raises:
+            ValueError: If the file is password protected or not a readable PDF.
+
+        Warns:
+            UserWarning: If pages hold no readable text, for example scans, or
+                if a damaged file could be read only in part.
         """
-        if self.use_pymupdf:
-            return self._apply_with_pymupdf(file_input)
-        else:
-            return self._apply_with_pypdf(file_input)
-    
-    def _apply_with_pymupdf(self, file_input: Union[str, BinaryIO]) -> list[dict[str, Any]]:
-        """Parse PDF using PyMuPDF for rich formatting extraction."""
-        # Open document with PyMuPDF
-        if isinstance(file_input, str):
-            doc = fitz.open(file_input)
-        else:
-            # For BytesIO, read content and open from memory
-            if hasattr(file_input, 'read'):
-                content = file_input.read()
-                if hasattr(file_input, 'seek'):
-                    file_input.seek(0)  # Reset for potential future use
-                doc = fitz.open(stream=content, filetype="pdf")
-            else:
-                raise ValueError("Unsupported file input type for PyMuPDF")
-        
-        self.current_heading_level = 0
+        # What is learned about one document lives in a copy, so that threads
+        # can share a parser.
+        return copy.copy(self)._read(file_input)
 
-        # Collect tables (via PyMuPDF's geometric table detection) and text
-        # blocks per page, keeping everything in reading order. Text lines that
-        # fall inside a detected table region are excluded from the normal
-        # paragraph/heading flow.
-        ordered_items = []
-        for page_num in range(doc.page_count):
-            page = doc[page_num]
-            tables = self._extract_tables(page)
-            table_bboxes = [t['bbox'] for t in tables]
-            page_items = [{'y': b['y'], 'block': b}
-                          for b in self._extract_blocks_with_pymupdf(page, table_bboxes)]
-            page_items += [{'y': t['bbox'][1], 'table': t} for t in tables]
-            page_items.sort(key=lambda item: item['y'])
-            ordered_items.extend(page_items)
+    def _read(self, file_input: Union[str, BinaryIO]) -> list[dict[str, Any]]:
+        document, source = self._open(file_input)
+        second = SecondReader(source)
+        with document:
+            pages = []
+            for number, page in enumerate(document.pages):
+                pages.append(self._read_page(page, number, second))
+                page.close()
+        second.close()
+        self._warn_about_missing_text(pages)
 
-        doc.close()
-
-        # Document-wide statistics: font sizes (for heading detection and
-        # per-document heading level normalization) and list indentation tiers.
-        all_text_blocks = [item['block'] for item in ordered_items if 'block' in item]
-        font_stats = self._calculate_font_statistics(all_text_blocks)
-        font_stats['heading_levels'] = self._compute_heading_levels(all_text_blocks, font_stats)
-        indent_tiers = self._compute_indent_tiers(all_text_blocks)
-
-        # Process items into structured elements
-        flat_elements = []
-        for item in ordered_items:
-            if 'table' in item:
-                t = item['table']
-                flat_elements.append({
-                    'type': 'table',
-                    'level': self.current_heading_level if self.current_heading_level > 0 else 0,
-                    'num_rows': t['num_rows'],
-                    'num_cols': t['num_cols'],
-                    'header': t['header'],
-                    'data_rows': t['data_rows'],
-                })
-                continue
-            element = self._process_block_with_formatting(item['block'], font_stats, indent_tiers)
-            if element:
-                flat_elements.append(element)
-
-        # Reconstruct hierarchy
-        hierarchical_elements = self._reconstruct_hierarchy(flat_elements)
-        return hierarchical_elements
-
-    def _extract_tables(self, page) -> list[dict[str, Any]]:
-        """Detect tables on a page using PyMuPDF's geometric table finder.
-
-        Returns one dict per table with its bbox, header (first row) and data
-        rows. Cells covered by a merge come back as ``None`` from PyMuPDF and
-        are forward-filled: vertically merged cells copy the value from the row
-        above, horizontally merged cells copy from the cell to the left. This
-        mirrors how python-docx reports merged cells for DOCX tables.
-        """
-        tables = []
-        try:
-            finder = page.find_tables()
-        except Exception:
-            return tables
-
-        for table in finder.tables:
-            if table.col_count < 2:
-                continue
-            rows = self._fill_merged_cells(table.extract())
-            rows = [row for row in rows if any(cell for cell in row)]
-            if not rows:
-                continue
-            tables.append({
-                'bbox': tuple(table.bbox),
-                'num_rows': len(rows),
-                'num_cols': table.col_count,
-                'header': rows[0],
-                'data_rows': rows[1:],
-            })
-        return tables
-
-    def _fill_merged_cells(self, raw_rows: list[list[Any]]) -> list[list[str]]:
-        """Normalize cell text and forward-fill cells covered by merges (None)."""
-        filled: list[list[str]] = []
-        for row_idx, row in enumerate(raw_rows):
-            out_row: list[str] = []
-            for col_idx, cell in enumerate(row):
-                if cell is None:
-                    # Covered by a merge: prefer the cell above (vertical
-                    # merge), otherwise the cell to the left (horizontal merge).
-                    if row_idx > 0 and col_idx < len(filled[row_idx - 1]) and filled[row_idx - 1][col_idx]:
-                        text = filled[row_idx - 1][col_idx]
-                    elif col_idx > 0 and out_row[col_idx - 1]:
-                        text = out_row[col_idx - 1]
-                    else:
-                        text = ""
-                else:
-                    text = " ".join(str(cell).split())
-                out_row.append(text)
-            filled.append(out_row)
-        return filled
+        items = self._join_pages(pages)
+        return build_hierarchy(self._to_elements(items))
 
     @staticmethod
-    def _line_in_bboxes(line_bbox, bboxes) -> bool:
-        """True if the line's center point lies inside any of the given bboxes."""
-        if not bboxes or not line_bbox:
-            return False
-        cx = (line_bbox[0] + line_bbox[2]) / 2
-        cy = (line_bbox[1] + line_bbox[3]) / 2
-        return any(x0 <= cx <= x1 and y0 <= cy <= y1 for (x0, y0, x1, y1) in bboxes)
-    
-    def _apply_with_pypdf(self, file_input: Union[str, BinaryIO]) -> list[dict[str, Any]]:
-        """Parse PDF using PyPDF with enhanced heuristics (fallback method)."""
-        reader = PdfReader(file_input)
-        flat_elements = []
-        self.current_heading_level = 0
-        
-        # Extract text with enhanced heuristics
-        all_text_blocks = []
-        for page in reader.pages:
-            page_text_blocks = self._extract_text_blocks_enhanced_heuristics(page)
-            all_text_blocks.extend(page_text_blocks)
-        
-        # Calculate average font size for heading detection
-        font_sizes = [block['font_size'] for block in all_text_blocks if block['font_size']]
-        avg_font_size = sum(font_sizes) / len(font_sizes) if font_sizes else 12
-        
-        # Process text blocks into structured elements
-        for block in all_text_blocks:
-            text = block['text'].strip()
-            if not text:
-                continue
-                
-            element = self._process_text_block(block, avg_font_size)
-            if element:
-                flat_elements.append(element)
-        
-        # Reconstruct hierarchy
-        hierarchical_elements = self._reconstruct_hierarchy(flat_elements)
-        return hierarchical_elements
-    
-    def _extract_blocks_with_pymupdf(self, page, exclude_bboxes=()) -> list[dict[str, Any]]:
-        """Extract text blocks with rich formatting using PyMuPDF.
+    def _open(file_input: Any) -> tuple[Any, Any]:
+        problem: Exception | None = None
+        try:
+            document = pdfplumber.open(file_input)
+            if document.pages:
+                return document, file_input
+        except FileNotFoundError:
+            raise
+        except Exception as error:
+            if any("PDFPassword" in type(e).__name__ for e in (error, *error.args)):
+                raise ValueError("This PDF is password protected. Remove the password first.") from error
+            problem = error
+        try:
+            rebuilt = rebuild(file_input)
+            document = pdfplumber.open(rebuilt)
+            if not document.pages:
+                raise ValueError("no pages")
+        except Exception as error:
+            raise ValueError("This file cannot be read as PDF. It may be damaged.") from (problem or error)
+        if problem is not None:
+            warnings.warn("This PDF is damaged. The chunks hold only what could be recovered.",
+                          UserWarning, stacklevel=6)
+        return document, rebuilt
 
-        Lines whose center falls inside one of ``exclude_bboxes`` (detected
-        table regions) are skipped so table text does not leak into the
-        paragraph/heading flow.
-        """
-        blocks = []
+    # ------------------------------------------------------------------
+    # One page
+    # ------------------------------------------------------------------
 
-        # Get text dictionary with detailed formatting
-        text_dict = page.get_text("dict")
-
-        for block in text_dict.get("blocks", []):
-            # Skip image blocks
-            if "lines" not in block:
-                continue
-
-            lines = [line for line in block["lines"]
-                     if not self._line_in_bboxes(line.get("bbox"), exclude_bboxes)]
-
-            # Group lines into paragraphs based on spatial and formatting analysis
-            paragraphs = self._group_lines_into_paragraphs(lines)
-            
-            for paragraph_lines in paragraphs:
-                if not paragraph_lines:
-                    continue
-                    
-                # Combine all lines in the paragraph
-                paragraph_text = ""
-                all_fonts = []
-                all_sizes = []
-                all_flags = []
-                paragraph_bbox = None
-                
-                for line_data in paragraph_lines:
-                    line_text = line_data['text']
-                    paragraph_text += line_text + " "
-                    all_fonts.extend(line_data['fonts'])
-                    all_sizes.extend(line_data['sizes'])
-                    all_flags.extend(line_data['flags'])
-                    
-                    # Update paragraph bounding box
-                    if paragraph_bbox is None:
-                        paragraph_bbox = line_data['bbox']
-                    else:
-                        # Expand bbox to include this line
-                        paragraph_bbox = [
-                            min(paragraph_bbox[0], line_data['bbox'][0]),  # min x
-                            min(paragraph_bbox[1], line_data['bbox'][1]),  # min y
-                            max(paragraph_bbox[2], line_data['bbox'][2]),  # max x
-                            max(paragraph_bbox[3], line_data['bbox'][3])   # max y
-                        ]
-                
-                if paragraph_text.strip():
-                    # Calculate paragraph-level formatting
-                    avg_size = statistics.mean(all_sizes) if all_sizes else 12
-                    is_bold = any(flags & 2**4 for flags in all_flags)  # Bold flag
-                    is_italic = any(flags & 2**1 for flags in all_flags)  # Italic flag
-                    font_family = max(set(all_fonts), key=all_fonts.count) if all_fonts else ""
-                    
-                    blocks.append({
-                        'text': paragraph_text.strip(),
-                        'font_size': avg_size,
-                        'font_family': font_family,
-                        'is_bold': is_bold,
-                        'is_italic': is_italic,
-                        'x': paragraph_bbox[0] if paragraph_bbox else 0,
-                        'y': paragraph_bbox[1] if paragraph_bbox else 0,
-                        'bbox': paragraph_bbox if paragraph_bbox else [0, 0, 0, 0]
-                    })
-        
-        return blocks
-    
-    def _group_lines_into_paragraphs(self, lines: list) -> list[list[dict[str, Any]]]:
-        """Group lines into paragraphs based on spatial relationships and formatting consistency."""
-        if not lines:
-            return []
-        
-        # First, extract line data with formatting information
-        processed_lines = []
-        for line in lines:
-            line_text = ""
-            line_fonts = []
-            line_sizes = []
-            line_flags = []
-            
-            for span in line.get("spans", []):
-                span_text = span.get("text", "")
-                if span_text.strip():
-                    line_text += span_text
-                    line_fonts.append(span.get("font", ""))
-                    line_sizes.append(span.get("size", 12))
-                    line_flags.append(span.get("flags", 0))
-            
-            if line_text.strip():
-                processed_lines.append({
-                    'text': line_text.strip(),
-                    'fonts': line_fonts,
-                    'sizes': line_sizes,
-                    'flags': line_flags,
-                    'bbox': line.get("bbox", [0, 0, 0, 0]),
-                    'avg_size': statistics.mean(line_sizes) if line_sizes else 12,
-                    'is_bold': any(flags & 2**4 for flags in line_flags),
-                    'font_family': max(set(line_fonts), key=line_fonts.count) if line_fonts else ""
-                })
-        
-        if not processed_lines:
-            return []
-        
-        # Group lines into paragraphs
-        paragraphs = []
-        current_paragraph = [processed_lines[0]]
-        
-        for i in range(1, len(processed_lines)):
-            prev_line = processed_lines[i-1]
-            curr_line = processed_lines[i]
-            
-            # Calculate vertical distance between lines
-            prev_bottom = prev_line['bbox'][3]  # y2 of previous line
-            curr_top = curr_line['bbox'][1]     # y1 of current line
-            vertical_gap = abs(curr_top - prev_bottom)
-            
-            # Calculate expected line spacing based on font size
-            avg_font_size = (prev_line['avg_size'] + curr_line['avg_size']) / 2
-            normal_line_spacing = avg_font_size * 0.3  # Typical line spacing is ~30% of font size
-            paragraph_break_threshold = avg_font_size * 0.8  # Larger gaps indicate paragraph breaks
-            
-            # Check for paragraph continuation vs. new paragraph
-            should_continue_paragraph = (
-                # A line starting with a list marker always starts a new
-                # paragraph, so consecutive list items are never glued together.
-                self._detect_line_marker(curr_line['text']) is None and
-
-                # Similar formatting
-                abs(prev_line['avg_size'] - curr_line['avg_size']) < 1 and
-                prev_line['font_family'] == curr_line['font_family'] and
-                prev_line['is_bold'] == curr_line['is_bold'] and
-
-                # Reasonable vertical spacing (not too far apart)
-                vertical_gap <= paragraph_break_threshold and
-
-                # Content flow indicators
-                self._lines_likely_connected(prev_line['text'], curr_line['text'])
-            )
-            
-            if should_continue_paragraph:
-                current_paragraph.append(curr_line)
-            else:
-                # Start new paragraph
-                if current_paragraph:
-                    paragraphs.append(current_paragraph)
-                current_paragraph = [curr_line]
-        
-        # Don't forget the last paragraph
-        if current_paragraph:
-            paragraphs.append(current_paragraph)
-        
-        return paragraphs
-    
-    def _lines_likely_connected(self, prev_text: str, curr_text: str) -> bool:
-        """Determine if two lines are likely part of the same paragraph based on content."""
-        prev_text = prev_text.strip()
-        curr_text = curr_text.strip()
-        
-        # Empty lines break paragraphs
-        if not prev_text or not curr_text:
-            return False
-        
-        # Lines ending with sentence punctuation often end paragraphs
-        if prev_text.endswith(('.', '!', '?')):
-            # But check if next line looks like a continuation
-            # (starts with lowercase, doesn't look like a heading)
-            if (curr_text and curr_text[0].islower() and 
-                not curr_text.endswith(':') and
-                len(curr_text) > 20):  # Reasonably long line, not likely a heading
-                return True
-            return False
-        
-        # Lines ending with commas, semicolons, or no punctuation likely continue
-        if prev_text.endswith((',', ';', ':')) or not prev_text[-1] in '.!?':
-            return True
-        
-        # Check if current line starts with lowercase (likely continuation)
-        if curr_text and curr_text[0].islower():
-            return True
-        
-        # Default to continuation if no clear break indicators
-        return True
-    
-    def _calculate_font_statistics(self, blocks: list[dict[str, Any]]) -> dict[str, Any]:
-        """Calculate font statistics for better heading detection."""
-        font_sizes = [block['font_size'] for block in blocks if block['font_size']]
-        
-        if not font_sizes:
-            return {'avg_size': 12, 'median_size': 12, 'std_size': 0}
-        
-        avg_size = statistics.mean(font_sizes)
-        median_size = statistics.median(font_sizes)
-        
-        if len(font_sizes) > 1:
-            std_size = statistics.stdev(font_sizes)
-        else:
-            std_size = 0
-            
+    def _read_page(self, page: Any, number: int, second: SecondReader) -> dict[str, Any]:
+        try:
+            chars, images, drawn_tables = page.chars, page.images, page.find_tables()
+        except Exception:  # damaged, or packed in a way pdfplumber does not know
+            chars, images, drawn_tables = [], [], None
+        chars = second.missed(page, chars) or chars
+        failed = drawn_tables is None and not chars
+        chars, unreadable = mark_unreadable(chars)
+        chars, slanted = split_off_slanted(without_doubles(chars))
+        words = extract_words(chars, x_tolerance_ratio=0.15, return_chars=True)
+        upright = [w for w in words if w["upright"]]
+        tables, in_tables = self._extract_tables(page.page_number, drawn_tables or [], upright, chars)
+        regions = reading_regions([w for w in upright if id(w) not in in_tables])
+        rotated = [w["text"] for w in words if not w["upright"]]
         return {
-            'avg_size': avg_size,
-            'median_size': median_size,
-            'std_size': std_size,
-            'min_size': min(font_sizes),
-            'max_size': max(font_sizes)
+            "lines": [line for region in regions for line in [region_lines(region, number)]],
+            "tables": tables,
+            "rotated": " ".join([*rotated, slanted]).strip(),
+            "height": float(page.height),
+            "unreadable": unreadable / max(len(chars), 1),
+            "words": len(words),
+            "images": len(images),
+            "failed": failed,
         }
-    
+
+    def _extract_tables(self, number: int, drawn: list[Any], words: list[dict[str, Any]],
+                        chars: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], set[int]]:
+        """Tables with and without drawn borders, and which words are in them.
+
+        Words inside a table area but outside every cell stay in the text.
+        """
+        tables: list[dict[str, Any]] = []
+        used: set[int] = set()
+        for table in drawn:
+            places = [cell for row in table.rows for cell in row.cells]
+            if places.count(None) > 0.8 * len(places):
+                continue  # a chart or a drawing whose lines happen to cross
+            rows = [TableRow(row, number) for row in self._cell_texts(table, chars) if any(row)]
+            columns = max((len(row) for row in rows), default=0)
+            if columns < 2:
+                continue  # a frame around text, not a table
+            for word in words:
+                x, y = (word["x0"] + word["x1"]) / 2, (word["top"] + word["bottom"]) / 2
+                if any(c[0] <= x <= c[2] and c[1] <= y <= c[3] for c in table.cells):
+                    used.add(id(word))
+            tables.append({"bbox": tuple(table.bbox), "rows": rows, "columns": columns})
+        for table in open_tables([w for w in words if id(w) not in used]):
+            used.update(id(word) for word in table.pop("words"))
+            table["rows"] = [TableRow(row, number) for row in table["rows"]]
+            tables.append(table)
+        return tables, used
+
+    @staticmethod
+    def _cell_texts(table: Any, chars: list[dict[str, Any]]) -> list[list[str]]:
+        """Cell texts by row and column. A place covered by a merged cell gets
+        the text of the cell that is drawn over it, and of no other."""
+        def inside(box: tuple[float, float, float, float], chars: list[dict[str, Any]]) -> list[dict[str, Any]]:
+            return [c for c in chars if box[0] <= (c["x0"] + c["x1"]) / 2 < box[2]
+                    and box[1] <= (c["top"] + c["bottom"]) / 2 < box[3]]
+
+        text_of: dict[Any, str] = {}
+        for row in table.rows:
+            in_row = inside(row.bbox, chars)
+            for cell in filter(None, row.cells):
+                joined = ""
+                for line in extract_text(inside(cell, in_row), x_tolerance_ratio=0.15).splitlines():
+                    joined = join_lines(joined, line) if joined else line
+                text_of[cell] = " ".join(joined.split())
+
+        columns = len(table.rows[0].cells) if table.rows else 0
+        edges = [
+            [row.cells[i] for row in table.rows if i < len(row.cells) and row.cells[i]]
+            for i in range(columns)
+        ]
+        rows = []
+        for row in table.rows:
+            y = (row.bbox[1] + row.bbox[3]) / 2
+            out: list[str] = []
+            for index, cell in enumerate(row.cells):
+                if cell is not None:
+                    out.append(text_of[cell])
+                    continue
+                x = min(c[0] for c in edges[index]) + 1 if edges[index] else None
+                over = next((c for c in text_of
+                             if x is not None and c[0] <= x <= c[2] and c[1] <= y <= c[3]), None)
+                if over is None:
+                    out.append("")
+                else:
+                    beside = over in row.cells
+                    out.append(MergedCell(text_of[over]) if beside else repeat_below(text_of[over]))
+            rows.append(out)
+        return rows
+
+    @staticmethod
+    def _warn_about_missing_text(pages: list[dict[str, Any]]) -> None:
+        def listed(numbers: list[int]) -> str:
+            shown = ", ".join(str(n) for n in numbers[:10])
+            return f"{shown} and {len(numbers) - 10} more" if len(numbers) > 10 else shown
+
+        failed = [n for n, p in enumerate(pages, 1) if p["failed"]]
+        if failed:
+            warnings.warn(
+                f"Page(s) {listed(failed)} of {len(pages)} could not be read and are missing from the "
+                "chunks. The file may be damaged.", UserWarning, stacklevel=5)
+        scanned = [n for n, p in enumerate(pages, 1) if not p["words"] and p["images"]]
+        if scanned:
+            warnings.warn(
+                f"No text on page(s) {listed(scanned)} of {len(pages)}: they look scanned and are "
+                "missing from the chunks. Run OCR on the file first, for example with ocrmypdf.",
+                UserWarning, stacklevel=5)
+        garbled = [n for n, p in enumerate(pages, 1) if p["unreadable"] > 0.3]
+        if garbled:
+            warnings.warn(
+                f"The text on page(s) {listed(garbled)} cannot be decoded because the PDF does not say "
+                "which letters its fonts draw. OCR usually helps.",
+                UserWarning, stacklevel=5)
+
+    # ------------------------------------------------------------------
+    # All pages together
+    # ------------------------------------------------------------------
+
+    def _join_pages(self, pages: list[dict[str, Any]]) -> list[_Item]:
+        """Paragraphs and tables of the whole document in reading order, with
+        page furniture removed and what page breaks cut in two put together."""
+        self._drop_repeated_lines(pages)
+        all_lines = [line for page in pages for region in page["lines"] for line in region]
+        self._body_size = body_size(all_lines)
+        leading = usual_leading(all_lines)
+        vocabulary = words_of(all_lines)
+
+        items: list[_Item] = []
+        sideways: set[str] = set()
+        for page in pages:
+            page_items: list[_Item] = []
+            for region in page["lines"]:
+                paragraphs: list[Paragraph] = []
+                for line in region:
+                    starts_item = self._starts_item(paragraphs[-1] if paragraphs else None, line)
+                    if paragraphs and same_paragraph(paragraphs[-1], line, starts_item, leading):
+                        paragraphs[-1].lines.append(line)
+                        paragraphs[-1].text = join_lines(paragraphs[-1].text, line.text, vocabulary)
+                    else:
+                        paragraphs.append(Paragraph([line], line.text))
+                for paragraph in paragraphs:
+                    self._append_paragraph(page_items or items, paragraph, vocabulary, page_items)
+            for table in page["tables"]:
+                self._insert_table(page_items, table)
+            if items and page_items:
+                self._continue_table(items, page_items)
+            items += page_items
+            if page["rotated"] and page["rotated"] not in sideways:
+                sideways.add(page["rotated"])  # a watermark is on every page
+                items.append(Paragraph([], page["rotated"]))
+        return items
+
+    def _append_paragraph(self, before: list[_Item], paragraph: Paragraph,
+                          vocabulary: frozenset[str], target: list[_Item]) -> None:
+        """Add a paragraph, or glue it to the one a column or page break cut."""
+        if self._detect_line_marker(paragraph.text) is None:
+            # Footnotes at the bottom of the page may stand in between.
+            for item in reversed(before[-6:]):
+                if not isinstance(item, Paragraph):
+                    break
+                if not item.lines:
+                    continue
+                if item.size < 0.9 * self._body_size < paragraph.size:
+                    continue
+                if item.lines[-1].page != paragraph.lines[0].page or before is not target \
+                        or item.lines[-1].column_right != paragraph.lines[0].column_right:
+                    if goes_on(item, paragraph):
+                        item.text = join_lines(item.text, paragraph.text, vocabulary)
+                        item.lines = [*item.lines, *paragraph.lines]
+                        return
+                break
+        target.append(paragraph)
+
+    @staticmethod
+    def _insert_table(items: list[_Item], table: dict[str, Any]) -> None:
+        """Put a table between the paragraphs above and below it."""
+        x0, top, x1, _ = table["bbox"]
+        for index, item in enumerate(items):
+            if isinstance(item, Paragraph) and item.lines:
+                left = min(line.x0 for line in item.lines)
+                right = max(line.x1 for line in item.lines)
+                beside = min(right, x1) - max(left, x0) <= 0
+                position = item.top
+            elif isinstance(item, dict):
+                beside, position = False, item["bbox"][1]
+            else:
+                continue
+            if position >= top - 2 and not beside:
+                items.insert(index, table)
+                return
+        items.append(table)
+
+    @staticmethod
+    def _continue_table(items: list[_Item], page_items: list[_Item]) -> None:
+        """Append the rows of a table that goes on from the previous page.
+
+        Otherwise its first row there would be taken for the column names and
+        every other row would be described with the wrong labels.
+        """
+        above = next((item for item in reversed(items) if isinstance(item, dict) or item.lines), None)
+        below = page_items[0]
+        if not isinstance(above, dict) or not isinstance(below, dict):
+            return
+        if above["columns"] != below["columns"] or ("starts" in above) != ("starts" in below):
+            return
+        if "starts" in above:
+            same_place = all(abs(a - b) < 15 for a, b in zip(above["starts"], below["starts"]))
+        else:
+            same_place = all(abs(above["bbox"][i] - below["bbox"][i]) < 5 for i in (0, 2))
+        if not same_place:
+            return
+        rows = below["rows"]
+        if rows and rows[0] == above["rows"][0]:
+            rows = rows[1:]  # the header, repeated on the new page
+        elif rows and not rows[0][0]:
+            # A row cut by the page break: only the unfinished cells go on.
+            cut = above["rows"][-1]
+            if all(not cell or cell[:1].islower() for cell in rows[0]):
+                above["rows"][-1] = TableRow([f"{a} {b}".strip() for a, b in zip(cut, rows[0])], cut.page)
+                rows = rows[1:]
+        above["rows"] = above["rows"] + rows
+        page_items.pop(0)
+
+    def _drop_repeated_lines(self, pages: list[dict[str, Any]]) -> None:
+        """Remove running headers and footers.
+
+        A line at the same height near the top or bottom of at least three pages
+        (or of both, when there are two) is page furniture. Its first occurrence
+        stays, because it may be the only place that names the document. Page
+        numbers and the lines of a table of contents go entirely.
+        """
+        def place(line: Line, height: float) -> tuple[str, int] | None:
+            if 0.12 * height < line.top and line.bottom < 0.88 * height:
+                return None
+            return re.sub(r"\d+", "#", line.text), round(line.top / 4)
+
+        def seen(counts: Counter[tuple[str, int]], key: tuple[str, int]) -> int:
+            return counts[key] + max(counts[(key[0], key[1] - 1)], counts[(key[0], key[1] + 1)])
+
+        counts: Counter[tuple[str, int]] = Counter()
+        for page in pages:
+            keys = {place(line, page["height"]) for region in page["lines"] for line in region}
+            counts.update(key for key in keys if key is not None)
+
+        needed = 2 if len(pages) == 2 else 3
+        kept: set[str] = set()
+        for page in pages:
+            contents = sum(1 for region in page["lines"] for line in region
+                           if _CONTENTS_LINE.search(line.text)) >= 3
+            for region in page["lines"]:
+                for line in list(region):
+                    key = place(line, page["height"])
+                    if key is not None and seen(counts, key) >= needed:
+                        if key[0] not in kept and not PAGE_NUMBER.match(line.text):
+                            kept.add(key[0])
+                            continue
+                        region.remove(line)
+                    elif contents and _CONTENTS_LINE.search(line.text):
+                        region.remove(line)
+            page["lines"] = [region for region in page["lines"] if region]
+
+    # ------------------------------------------------------------------
+    # From paragraphs to elements
+    # ------------------------------------------------------------------
+
+    def _to_elements(self, items: list[_Item]) -> list[dict[str, Any]]:
+        paragraphs = [item for item in items if isinstance(item, Paragraph) and item.lines]
+        levels = self._heading_levels(paragraphs)
+        tiers = self._compute_indent_tiers([{"text": p.text, "x": p.x0} for p in paragraphs])
+
+        elements: list[dict[str, Any]] = []
+        level = 0
+        for item in items:
+            if isinstance(item, dict):
+                elements.append({**table_element(item["rows"], level), "page": item["rows"][0].page})
+                continue
+            page = {"page": item.lines[0].page + 1} if item.lines else {}
+            if item.lines and self._is_heading(item):
+                level = levels[self._heading_rank(item)]
+                elements.append({"type": "heading", "level": level, "content": item.text, **page})
+            elif item.lines and self._detect_line_marker(item.text) is not None:
+                numbered = NUMBERED_ITEM_RE.match(item.text)
+                elements.append({
+                    "type": "list_item",
+                    "level": self._indent_level(item.x0, tiers),
+                    "content": self._detect_line_marker(item.text),
+                    # All items share one id, so numbers and bullets nest.
+                    "num_id": -1,
+                    "label": numbered.group(1) if numbered else None,
+                    **page,
+                })
+            else:
+                elements.append({"type": "paragraph", "level": level, "content": item.text, **page})
+        return elements
+
+    def _is_heading(self, paragraph: Paragraph) -> bool:
+        """Large text, or a short bold line that does not read like a sentence."""
+        text = paragraph.text.strip()
+        if not text or len(text) > self.MAX_HEADING_LENGTH or BULLET_ITEM_RE.match(text) \
+                or not any(char.isalpha() for char in text):
+            return False
+        if paragraph.size > self._body_size * self.HEADING_SIZE_RATIO:
+            return True
+        return paragraph.bold and paragraph.size > 0.9 * self._body_size \
+            and not text.endswith((".", "!", "?", ":", ";", ","))
+
+    @staticmethod
+    def _heading_rank(paragraph: Paragraph) -> tuple[float, int]:
+        """Larger first, then "2" before "2.3" at the same size."""
+        number = _SECTION_NUMBER.match(paragraph.text)
+        return -paragraph.size, number.group(1).count(".") + 1 if number else 1
+
+    def _heading_levels(self, paragraphs: list[Paragraph]) -> dict[tuple[float, int], int]:
+        ranks = sorted({self._heading_rank(p) for p in paragraphs if self._is_heading(p)})
+        return {rank: min(index + 1, self.MAX_HEADING_LEVEL) for index, rank in enumerate(ranks)}
+
+    def _starts_item(self, above: Optional[Paragraph], line: Line) -> bool:
+        """Whether a line opens a list item, and does not just happen to begin
+        with "3." or a dash in the middle of a sentence."""
+        if self._detect_line_marker(line.text) is None:
+            return False
+        if above is None or not above.lines[-1].is_full or re.search(r"[.:;!?]$", above.text):
+            return True
+        before, here = NUMBERED_ITEM_RE.match(above.text), NUMBERED_ITEM_RE.match(line.text)
+        if here:
+            return before is not None and int(here.group(1)[:-1]) == int(before.group(1)[:-1]) + 1
+        return BULLET_ITEM_RE.match(above.text) is not None and above.text[0] == line.text[0]
+
     def _detect_line_marker(self, text: str) -> Optional[str]:
         """Return the list-item content if the line starts with a list marker.
 
@@ -424,7 +464,7 @@ class PdfParser:
         for pattern in (BULLET_ITEM_RE, NUMBERED_ITEM_RE):
             match = pattern.match(text)
             if match:
-                return match.group(1).strip()
+                return match.group(match.lastindex or 1).strip()
         return None
 
     def _compute_indent_tiers(self, blocks: list[dict[str, Any]]) -> list[float]:
@@ -446,371 +486,3 @@ class PdfParser:
         if not indent_tiers:
             return 0
         return min(range(len(indent_tiers)), key=lambda i: abs(indent_tiers[i] - x))
-
-    def _compute_heading_levels(self, blocks: list[dict[str, Any]], font_stats: dict[str, Any]) -> dict[float, int]:
-        """Map heading font sizes to normalized levels (largest size -> 1)."""
-        heading_sizes = sorted(
-            {round(block.get('font_size', 12), 1) for block in blocks
-             if block.get('text', '').strip() and self._is_heading_with_formatting(block, font_stats)},
-            reverse=True,
-        )
-        return {size: min(idx + 1, 6) for idx, size in enumerate(heading_sizes)}
-
-    def _process_block_with_formatting(self, block: dict[str, Any], font_stats: dict[str, Any],
-                                       indent_tiers: Optional[list[float]] = None) -> Optional[dict[str, Any]]:
-        """Process a text block with rich formatting information."""
-        text = block['text'].strip()
-        if not text:
-            return None
-
-        # List items first: a line starting with a bullet/number marker is
-        # always a list item, never a heading or paragraph. All items share a
-        # single num_id so mixed bullet/numbered runs nest into one container.
-        marker_content = self._detect_line_marker(text)
-        if marker_content:
-            return {
-                "type": "list_item",
-                "level": self._indent_level(block.get('x', 0), indent_tiers),
-                "content": marker_content,
-                "num_id": -1,
-            }
-
-        if self._is_heading_with_formatting(block, font_stats):
-            heading_level = self._determine_heading_level_advanced(block, font_stats)
-            self.current_heading_level = heading_level
-            return {
-                "type": "heading",
-                "level": heading_level,
-                "content": text
-            }
-
-        # Default to paragraph
-        return {
-            "type": "paragraph",
-            "level": self.current_heading_level if self.current_heading_level > 0 else 0,
-            "content": text
-        }
-
-    def _is_heading_with_formatting(self, block: dict[str, Any], font_stats: dict[str, Any]) -> bool:
-        """Determine if block is a heading using font size and boldness.
-
-        A heading must either be notably larger than the document's body text
-        or be a short bold line that does not read like a sentence. Body-sized
-        non-bold lines (e.g. lead-ins ending with ':') are paragraphs, and
-        lines starting with a list marker are never headings.
-        """
-        text = block['text'].strip()
-        if not text or self._detect_line_marker(text) is not None:
-            return False
-
-        font_size = block.get('font_size', 12)
-        body_size = font_stats.get('median_size') or font_stats.get('avg_size', 12)
-
-        if font_size > body_size * self.heading_font_threshold:
-            return True
-
-        return (
-            bool(block.get('is_bold'))
-            and len(text) < 100
-            and not text.endswith(('.', '!', '?', ':', ';', ','))
-        )
-
-    def _determine_heading_level_advanced(self, block: dict[str, Any], font_stats: dict[str, Any]) -> int:
-        """Determine heading level from the per-document font-size tiers.
-
-        Falls back to the ratio-based mapping when tiers are unavailable
-        (e.g. when called on synthetic blocks outside the main pipeline).
-        """
-        font_size = block.get('font_size', 12)
-        heading_levels = font_stats.get('heading_levels') or {}
-        size_key = round(font_size, 1)
-        if size_key in heading_levels:
-            return heading_levels[size_key]
-        return self._determine_heading_level(font_size, font_stats.get('avg_size', 12))
-
-
-    def _extract_text_blocks_enhanced_heuristics(self, page) -> list[dict[str, Any]]:
-        """Extract text blocks with enhanced heuristics (PyPDF fallback method)."""
-        text_blocks = []
-        
-        try:
-            # Enhanced text extraction for PyPDF
-            full_text = page.extract_text()
-            
-            # Split into paragraphs more intelligently
-            # Look for paragraph breaks (double newlines, section breaks)
-            paragraphs = re.split(r'\n\s*\n|\n(?=\s*[A-Z][^.]*:)|\n(?=\s*\d+\.)', full_text)
-            
-            for paragraph in paragraphs:
-                lines = paragraph.strip().split('\n')
-                current_paragraph = []
-                
-                for line in lines:
-                    line = line.strip()
-                    if line:
-                        # Group lines that likely belong together
-                        if (current_paragraph and 
-                            not self._looks_like_new_section(line) and
-                            len(line) > 10 and 
-                            not line.endswith(':')):
-                            # Likely continuation of previous line
-                            current_paragraph.append(line)
-                        else:
-                            # Process previous paragraph if any
-                            if current_paragraph:
-                                combined_text = ' '.join(current_paragraph)
-                                font_size = self._estimate_font_size(combined_text)
-                                text_blocks.append({
-                                    'text': combined_text,
-                                    'font_size': font_size,
-                                    'x': 0,
-                                    'y': 0
-                                })
-                            
-                            # Start new paragraph
-                            current_paragraph = [line]
-                
-                # Don't forget the last paragraph
-                if current_paragraph:
-                    combined_text = ' '.join(current_paragraph)
-                    font_size = self._estimate_font_size(combined_text)
-                    text_blocks.append({
-                        'text': combined_text,
-                        'font_size': font_size,
-                        'x': 0,
-                        'y': 0
-                    })
-                    
-        except Exception:
-            # Ultimate fallback
-            text_blocks.append({
-                'text': page.extract_text() or "",
-                'font_size': 12,
-                'x': 0,
-                'y': 0
-            })
-            
-        return text_blocks
-    
-    def _looks_like_new_section(self, text: str) -> bool:
-        """Determine if a line looks like the start of a new section."""
-        text = text.strip()
-        
-        # Check for common section indicators
-        section_indicators = [
-            text.isupper() and len(text) < 50,  # All caps headings
-            text.endswith(':') and len(text) < 50,  # Headings ending with colon
-            re.match(r'^\d+\.\d*\s', text),  # Numbered sections like "1.1 "
-            re.match(r'^[A-Z]\w*\s+\w+', text) and len(text) < 50,  # Title case short lines
-            text.startswith(('Chapter', 'Section', 'Part', 'Appendix')),  # Explicit sections
-        ]
-        
-        return any(section_indicators)
-    
-    def _estimate_font_size(self, text: str) -> float:
-        """Heuristic to estimate font size based on text characteristics."""
-        # Simple heuristics for heading detection
-        
-        # All caps text might be headings
-        if text.isupper() and len(text) < 100:
-            return 16
-            
-        # Text ending with colons might be headings
-        if text.endswith(':') and len(text) < 100:
-            return 14
-            
-        # Short lines might be headings
-        if len(text) < 50 and not text.endswith('.'):
-            return 13
-            
-        # Default paragraph size
-        return 12
-    
-    def _process_text_block(self, block: dict[str, Any], avg_font_size: float) -> dict[str, Any] | None:
-        """Process a text block into a structured element dictionary."""
-        text = block['text'].strip()
-        font_size = block.get('font_size', 12)
-        
-        if not text:
-            return None
-            
-        # Heading detection based on font size
-        if font_size > avg_font_size * self.heading_font_threshold:
-            heading_level = self._determine_heading_level(font_size, avg_font_size)
-            self.current_heading_level = heading_level
-            return {
-                "type": "heading",
-                "level": heading_level,
-                "content": text
-            }
-        
-        # List item detection
-        list_match = self._detect_list_item(text)
-        if list_match:
-            return {
-                "type": "list_item",
-                "level": list_match['level'],
-                "content": list_match['content'],
-                "num_id": list_match['num_id']
-            }
-        
-        # Table detection (basic - look for multiple columns separated by spaces/tabs)
-        if self._is_table_row(text):
-            # For now, treat table rows as paragraphs
-            # TODO: Implement proper table detection and grouping
-            pass
-        
-        # Default to paragraph
-        return {
-            "type": "paragraph",
-            "level": self.current_heading_level if self.current_heading_level > 0 else 0,
-            "content": text
-        }
-    
-    def _determine_heading_level(self, font_size: float, avg_font_size: float) -> int:
-        """Determine heading level based on font size."""
-        ratio = font_size / avg_font_size
-        
-        if ratio >= 2.0:
-            return 1
-        elif ratio >= 1.6:
-            return 2
-        elif ratio >= 1.4:
-            return 3
-        elif ratio >= 1.2:
-            return 4
-        else:
-            return 5
-    
-    def _detect_list_item(self, text: str) -> dict[str, Any] | None:
-        """Detect if text is a list item and extract its properties."""
-        
-        # Bullet list patterns
-        bullet_patterns = [
-            r'^[\s]*[-•*▪▫][\s]+(.+)$',  # - • * ▪ ▫
-            r'^[\s]*[►▶][\s]+(.+)$',    # ► ▶
-        ]
-        
-        for pattern in bullet_patterns:
-            match = re.match(pattern, text)
-            if match:
-                indent_level = len(text) - len(text.lstrip())
-                level = indent_level // 4  # Assume 4 spaces per indent level
-                return {
-                    'level': level,
-                    'content': match.group(1).strip(),
-                    'num_id': -1  # Bullet list
-                }
-        
-        # Numbered list patterns
-        numbered_patterns = [
-            r'^[\s]*(\d+)\.[\s]+(.+)$',           # 1. 2. 3.
-            r'^[\s]*(\d+)\)[\s]+(.+)$',           # 1) 2) 3)
-            r'^[\s]*\((\d+)\)[\s]+(.+)$',         # (1) (2) (3)
-            r'^[\s]*([a-z])\.[\s]+(.+)$',         # a. b. c.
-            r'^[\s]*([A-Z])\.[\s]+(.+)$',         # A. B. C.
-            r'^[\s]*([ivx]+)\.[\s]+(.+)$',        # i. ii. iii. (roman numerals)
-        ]
-        
-        for pattern in numbered_patterns:
-            match = re.match(pattern, text, re.IGNORECASE)
-            if match:
-                indent_level = len(text) - len(text.lstrip())
-                level = indent_level // 4
-                return {
-                    'level': level,
-                    'content': match.group(2).strip(),
-                    'num_id': 1  # Numbered list
-                }
-        
-        return None
-    
-    def _is_table_row(self, text: str) -> bool:
-        """Basic detection of table rows (multiple columns)."""
-        # Look for multiple columns separated by multiple spaces or tabs
-        columns = re.split(r'\s{3,}|\t+', text)
-        return len(columns) > 1 and all(col.strip() for col in columns)
-    
-    def _reconstruct_hierarchy(self, flat_elements: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """
-        Reconstructs a hierarchical structure from a flat list of elements.
-        This is identical to the DocxParser logic to ensure consistency.
-        """
-        root_nodes: list[dict[str, Any]] = []
-        parent_stack: list[dict[str, Any]] = []
-
-        for element_data in flat_elements:
-            node = {**element_data, 'children': []}
-
-            if node['type'] == 'heading':
-                while parent_stack and \
-                      ((parent_stack[-1]['type'] == 'heading' and parent_stack[-1]['level'] >= node['level']) or \
-                       (parent_stack[-1]['type'] in ['list_container', 'list_item'])):
-                    parent_stack.pop()
-
-                if not parent_stack:
-                    root_nodes.append(node)
-                else:
-                    parent_stack[-1]['children'].append(node)
-                parent_stack.append(node)
-
-            elif node['type'] == 'list_item':
-                li_level = node['level']
-                li_num_id = node['num_id']
-
-                while parent_stack:
-                    p_on_stack = parent_stack[-1]
-                    if p_on_stack['type'] == 'list_container':
-                        if p_on_stack['num_id'] == li_num_id:
-                            if p_on_stack['level'] == li_level:
-                                break
-                            elif p_on_stack['level'] < li_level:
-                                break
-                            else:
-                                parent_stack.pop()
-                        else:
-                            parent_stack.pop()
-                    elif p_on_stack['type'] == 'list_item':
-                        if p_on_stack['num_id'] == li_num_id and li_level > p_on_stack['level']:
-                            break
-                        else:
-                            parent_stack.pop()
-                    elif p_on_stack['type'] == 'heading':
-                        break
-                    else:
-                        parent_stack.pop()
-
-                current_parent_on_stack = parent_stack[-1] if parent_stack else None
-
-                if current_parent_on_stack and \
-                   current_parent_on_stack['type'] == 'list_container' and \
-                   current_parent_on_stack['num_id'] == li_num_id and \
-                   current_parent_on_stack['level'] == li_level:
-                    current_parent_on_stack['children'].append(node)
-                    parent_stack.append(node)
-                else:
-                    list_container_node = {
-                        'type': 'list_container',
-                        'level': li_level,
-                        'num_id': li_num_id,
-                        'children': [node]
-                    }
-
-                    if not current_parent_on_stack:
-                        root_nodes.append(list_container_node)
-                    else:
-                        current_parent_on_stack['children'].append(list_container_node)
-
-                    parent_stack.append(list_container_node)
-                    parent_stack.append(node)
-
-            elif node['type'] in ['paragraph', 'table']:
-                while parent_stack and parent_stack[-1]['type'] in ['list_item', 'list_container']:
-                    parent_stack.pop()
-                
-                if not parent_stack:
-                    root_nodes.append(node)
-                else:
-                    parent_stack[-1]['children'].append(node)
-
-        return root_nodes
