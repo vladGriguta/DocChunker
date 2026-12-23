@@ -4,20 +4,21 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "docchunker"
-version = "0.4.0"
+version = "0.5.0"
 description = "A specialized document chunking library for complex DOCX and PDF document structures"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 license = {text = "MIT"}
 authors = [
     {name = "Vlad Griguta", email = "vlad.griguta@gmail.com"},
 ]
 classifiers = [
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.9",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "License :: OSI Approved :: MIT License",
     "Operating System :: OS Independent",
     "Development Status :: 3 - Alpha",
@@ -25,12 +26,16 @@ classifiers = [
     "Topic :: Text Processing :: Markup",
 ]
 dependencies = [
-    "python-docx>=0.8.11",
-    "pypdf>=3.15.1",
-    "pymupdf>=1.23.0",
+    "lxml>=4.9.3",
+    "pdfplumber>=0.11.5",
+    "pypdfium2>=4.18.0",
+    "pyyaml>=6.0.1",
 ]
 
 [project.optional-dependencies]
+stemming = [
+    "snowballstemmer>=2.2.0",
+]
 dev = [
     "pytest>=7.4.0",
     "pytest-cov>=4.1.0",
@@ -38,7 +43,10 @@ dev = [
     "black>=23.9.1",
     "isort>=5.12.0",
     "ruff>=0.0.292",
-    "pyyaml>=6.0.2",
+    "snowballstemmer>=2.2.0",
+    "python-docx>=1.1.0",
+]
+examples = [
     "notebook>=7.4.0",
     "langchain>=0.3.0",
     "langchain-community>=0.3.0",
@@ -56,7 +64,7 @@ exclude = ["tests*"]
 
 [tool.black]
 line-length = 88
-target-version = ["py39", "py310", "py311"]
+target-version = ["py310", "py311", "py312"]
 
 [tool.isort]
 profile = "black"
@@ -64,11 +72,11 @@ line_length = 88
 
 [tool.ruff]
 line-length = 88
-target-version = "py39"
+target-version = "py310"
 select = ["E", "F", "B", "I"]
 
 [tool.mypy]
-python_version = "3.9"
+python_version = "3.10"
 warn_return_any = true
 warn_unused_configs = true
 disallow_untyped_defs = true

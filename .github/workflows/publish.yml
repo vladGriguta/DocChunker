@@ -6,11 +6,15 @@ on:
   workflow_dispatch: {}
 
 jobs:
+  test:
+    uses: ./.github/workflows/tests.yml
+
   publish:
+    needs: test  # a release that fails its tests is not published
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
-      id-token: write  # OIDC for PyPI trusted publishing — no token stored anywhere
+      id-token: write  # OIDC for PyPI trusted publishing, no token stored anywhere
     steps:
       - uses: actions/checkout@v4
 
