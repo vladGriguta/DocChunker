@@ -1,3 +1,4 @@
+from __future__ import annotations
 
 from typing import Union, BinaryIO
 from docchunker.models.chunk import Chunk
