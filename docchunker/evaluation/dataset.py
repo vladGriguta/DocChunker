@@ -2,6 +2,8 @@
 Evaluation dataset models: queries with relevance criteria against a document.
 """
 
+from __future__ import annotations
+
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -15,7 +17,7 @@ class EvalQuery:
     """A single retrieval evaluation query.
 
     A retrieved chunk is considered relevant to this query if it contains
-    ``expected_substring`` (case-insensitive), or if it contains at least a
+    ``expected_substring`` (whatever the case, diacritics and line breaks), or if it contains at least a
     configurable fraction of ``expected_keywords`` (see
     ``RetrievalEvaluator.evaluate``'s ``keyword_threshold``).
 
@@ -32,18 +34,27 @@ class EvalQuery:
     id: str | None = None
 
     def __post_init__(self) -> None:
+        if isinstance(self.expected_keywords, (str, int, float)):
+            # One keyword without brackets. As a list of letters it would
+            # match every chunk.
+            self.expected_keywords = [str(self.expected_keywords)]
+        self.expected_keywords = [str(k) for k in self.expected_keywords or [] if str(k).strip()]
+        if self.expected_substring is not None:
+            self.expected_substring = str(self.expected_substring)
+            if not self.expected_substring.strip():
+                raise ValueError(f"EvalQuery {self.query!r} has an empty expected_substring, "
+                                 "which every chunk would match")
         if not self.expected_keywords and self.expected_substring is None:
             raise ValueError(
                 f"EvalQuery {self.query!r} needs expected_keywords and/or expected_substring"
             )
-        if self.id is None:
-            self.id = self.query
+        self.id = self.query if self.id is None else str(self.id)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "EvalQuery":
         return cls(
             query=data["query"],
-            expected_keywords=list(data.get("expected_keywords", [])),
+            expected_keywords=data.get("expected_keywords") or [],
             expected_substring=data.get("expected_substring"),
             id=data.get("id"),
         )
@@ -75,7 +86,7 @@ class EvalDataset:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "EvalDataset":
         return cls(
-            queries=[EvalQuery.from_dict(q) for q in data.get("queries", [])],
+            queries=[EvalQuery.from_dict(q) for q in data.get("queries") or []],
             document_path=data.get("document_path"),
         )
 

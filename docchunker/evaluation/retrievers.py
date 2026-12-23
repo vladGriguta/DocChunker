@@ -8,19 +8,70 @@ database, ...), implement the ``Retriever`` protocol -- ``index(chunks)`` and
 No embedding dependency is required or bundled by DocChunker.
 """
 
+from __future__ import annotations
+
 import math
 import re
 from collections import Counter
+from collections.abc import Callable
 from typing import Protocol, runtime_checkable
 
 from docchunker.models.chunk import Chunk
+from docchunker.utils.text_utils import fold_text
 
-_TOKEN_RE = re.compile(r"[a-z0-9]+")
+#: Turns a text into the words to search for.
+Tokenizer = Callable[[str], list[str]]
+
+# Chinese and Japanese are written without spaces: every character is a token.
+_TOKEN_RE = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]|[^\W_\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]+")
+
+_LANGUAGE_CODES = {
+    "ar": "arabic", "da": "danish", "de": "german", "el": "greek", "en": "english",
+    "es": "spanish", "fi": "finnish", "fr": "french", "hu": "hungarian", "it": "italian",
+    "nl": "dutch", "no": "norwegian", "pt": "portuguese", "ro": "romanian",
+    "ru": "russian", "sv": "swedish", "tr": "turkish",
+}
 
 
 def tokenize(text: str) -> list[str]:
-    """Lowercase word tokenizer shared by the built-in retrievers."""
-    return _TOKEN_RE.findall(text.lower())
+    """Words in lower case and without diacritics, for any language.
+
+    Without this "condiții" would be cut into "condi" and "ii", and someone who
+    types "conditii" would find nothing.
+    """
+    return _TOKEN_RE.findall(fold_text(text))
+
+
+def stemming_tokenizer(language: str) -> Tokenizer:
+    """A tokenizer that also matches other forms of a word.
+
+    "concediul", "concedii" and "concediului" then count as the same word,
+    which matters a lot in languages with many endings.
+
+    Args:
+        language: Name or two-letter code, for example ``"romanian"`` or ``"ro"``.
+
+    Raises:
+        ImportError: If the optional dependency is missing. Install it with
+            ``pip install "docchunker[stemming]"``.
+        ValueError: If there is no stemmer for the language.
+    """
+    try:
+        import snowballstemmer
+    except ImportError as error:
+        raise ImportError(
+            'Stemming needs an extra package: pip install "docchunker[stemming]"'
+        ) from error
+    name = _LANGUAGE_CODES.get(language.lower(), language.lower())
+    try:
+        stemmer = snowballstemmer.stemmer(name)
+    except KeyError as error:
+        raise ValueError(f"No stemmer for {language!r}") from error
+
+    def tokenizer(text: str) -> list[str]:
+        return [str(stem) for stem in stemmer.stemWords(tokenize(text))]
+
+    return tokenizer
 
 
 @runtime_checkable
@@ -48,11 +99,14 @@ class Bm25Retriever:
     Args:
         k1: Term-frequency saturation parameter. Default: 1.5.
         b: Length-normalization parameter. Default: 0.75.
+        tokenizer: How texts are split into words. Default: ``tokenize``. Use
+            ``stemming_tokenizer("ro")`` for a language with many word forms.
     """
 
-    def __init__(self, k1: float = 1.5, b: float = 0.75):
+    def __init__(self, k1: float = 1.5, b: float = 0.75, tokenizer: Tokenizer = tokenize):
         self.k1 = k1
         self.b = b
+        self.tokenizer = tokenizer
         self._chunks: list[Chunk] = []
         self._doc_term_counts: list[Counter[str]] = []
         self._doc_lengths: list[int] = []
@@ -65,7 +119,7 @@ class Bm25Retriever:
         self._doc_lengths = []
         self._doc_freq = Counter()
         for chunk in self._chunks:
-            tokens = tokenize(chunk.text)
+            tokens = self.tokenizer(chunk.text)
             counts = Counter(tokens)
             self._doc_term_counts.append(counts)
             self._doc_lengths.append(len(tokens))
@@ -79,7 +133,7 @@ class Bm25Retriever:
         return math.log((n - df + 0.5) / (df + 0.5) + 1.0)
 
     def retrieve(self, query: str, k: int = 5) -> list[tuple[Chunk, float]]:
-        query_terms = tokenize(query)
+        query_terms = self.tokenizer(query)
         scored: list[tuple[Chunk, float]] = []
         for chunk, counts, length in zip(
             self._chunks, self._doc_term_counts, self._doc_lengths
@@ -104,16 +158,17 @@ class KeywordRetriever:
     Useful as a sanity baseline against BM25.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, tokenizer: Tokenizer = tokenize) -> None:
+        self.tokenizer = tokenizer
         self._chunks: list[Chunk] = []
         self._doc_terms: list[set[str]] = []
 
     def index(self, chunks: list[Chunk]) -> None:
         self._chunks = list(chunks)
-        self._doc_terms = [set(tokenize(chunk.text)) for chunk in self._chunks]
+        self._doc_terms = [set(self.tokenizer(chunk.text)) for chunk in self._chunks]
 
     def retrieve(self, query: str, k: int = 5) -> list[tuple[Chunk, float]]:
-        query_terms = set(tokenize(query))
+        query_terms = set(self.tokenizer(query))
         if not query_terms:
             return []
         scored: list[tuple[Chunk, float]] = []
