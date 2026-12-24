@@ -76,9 +76,13 @@ class _Output:
         for index, piece in enumerate(self._pieces):
             following = self._pieces[index + 1] if index + 1 < len(self._pieces) else None
             joined = self._join(pieces[-1], piece) if pieces else None
-            if joined is not None and not self._is_short(pieces[-1]) and following is not None \
+            # A short line above a table or list belongs to that. Between two of
+            # them a title does, and a note that ends in a full stop does not.
+            goes_up = pieces and self._is_short(pieces[-1]) and (
+                pieces[-1].is_text or piece.content.rstrip().endswith("."))
+            if joined is not None and not goes_up and following is not None \
                     and piece.is_text and not following.is_text and self._join(piece, following) is not None:
-                joined = None  # a short line above a table or list belongs to that
+                joined = None
             if joined is None:
                 pieces.append(piece)
             else:
@@ -441,9 +445,13 @@ class DocumentChunker:
             lead_in = f"{lead_in}\n{title}" if lead_in else title
         room = self._elements_room(headings, lead_in)
 
-        if any(header) and (not rows or max(map(len, header)) > room // 2):
+        text = "Table Header: " + " | ".join(header)
+        if any(header) and rows and all(map(is_group, rows)) and len(text) < room // 2:
+            # "No results" across all columns: no row says what they are.
+            lead_in = f"{lead_in}\n{text}" if lead_in else text
+            room = self._elements_room(headings, lead_in)
+        elif any(header) and (not rows or max(map(len, header)) > room // 2):
             # Nothing but names, or names so long that rows show them shortened.
-            text = "Table Header: " + " | ".join(header)
             pieces = self._split_row([("", cell) for cell in header], room) if len(text) > room else [text]
             for piece in pieces:
                 output.add(headings, (lead_in + "\n" if lead_in else "") + piece, "table_header_only", node.get('page'), lead_in)
@@ -486,7 +494,10 @@ class DocumentChunker:
                 cells[0] = ([], cells[0][1])  # "Total" across the first columns names the row
             else:
                 cells[-1][0].append(name)  # one value for several columns
-        labels = (" / ".join(dict.fromkeys(filter(None, names))) for names, _ in cells)
+        # One value for most of the table is a subtitle beside the number of its
+        # group, and not a value of each column.
+        labels = ("" if len(names) > max(3, len(row) / 2) else " / ".join(dict.fromkeys(filter(None, names)))
+                  for names, _ in cells)
         return [(f"{label}: " if label else "", cell) for label, (_, cell) in zip(labels, cells)]
 
     @staticmethod

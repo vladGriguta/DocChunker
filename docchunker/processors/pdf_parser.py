@@ -28,21 +28,27 @@ from docchunker.processors.pdf_layout import (
     join_lines,
     mark_underlined,
     mark_unreadable,
+    missing_sides,
     open_tables,
     rarely_hyphenates,
+    reading_direction,
     reading_regions,
     region_lines,
+    row_names,
     ruled_tables,
     same_paragraph,
+    split_cell,
     split_off_slanted,
+    stacked_records,
+    turned_upright,
     usual_leading,
     without_doubles,
     without_line_numbers,
     words_of,
 )
 from docchunker.processors.pdf_second_reader import SecondReader, rebuild
-from docchunker.processors.tables import MergedCell, TableRow, repeat_below, table_element
-from docchunker.utils.text_utils import PAGE_NUMBER
+from docchunker.processors.tables import MergedCell, TableRow, is_value, repeat_below, table_element, without_empty_columns
+from docchunker.utils.text_utils import PAGE_NUMBER, reading_order
 
 # Whitespace-like characters PDF exporters insert around list markers
 # (regular whitespace plus zero-width/non-breaking characters such as U+200B).
@@ -55,6 +61,8 @@ BULLET_ITEM_RE = re.compile(rf"^[{_MARKER_WS}]*[{_BULLET_CHARS}][{_MARKER_WS}]+(
 NUMBERED_ITEM_RE = re.compile(rf"^[{_MARKER_WS}]*(\d{{1,3}}[.)])[{_MARKER_WS}]+(\S.*)$", re.DOTALL)
 _SECTION_NUMBER = re.compile(r"^(\d{1,2}(?:\.\d{1,2})*)\.?\s+\S")
 _CONTENTS_LINE = re.compile(r"(?:[.…·_]\s?){4,}\s*\d+$")
+#: Dots that lead the eye from a name to its value.
+_LEADERS = re.compile(r"\s*(?:[.…]\s?){6,}")
 #: Large or bold, this is how to reach someone and not what follows is about.
 _ADDRESS = re.compile(r"\S@\S+\.\w|https?://|www\.")
 
@@ -148,7 +156,11 @@ class PdfParser:
     def _read_page(self, page: Any, number: int, second: SecondReader,
                    margins: list[float]) -> dict[str, Any]:
         try:
+            page = self._turned(page)
             chars, images, drawn_tables = page.chars, page.images, page.find_tables()
+            sides = missing_sides(drawn_tables, page.edges)
+            if sides:
+                drawn_tables = page.find_tables({"explicit_vertical_lines": sides})
             strokes = [*page.lines, *page.rects]
         except Exception:  # damaged, or packed in a way pdfplumber does not know
             chars, images, drawn_tables, strokes = [], [], None, []
@@ -163,7 +175,12 @@ class PdfParser:
         lines = [region_lines(region, number) for region in regions]
         for region in lines:
             mark_underlined(region, strokes)
-        rotated = [w["text"] for w in words if not w["upright"]]
+        in_cells = [table.pop("cells", []) for table in tables]
+        sideways = [c for c in chars if not c["upright"] and not any(
+            box[0] <= (c["x0"] + c["x1"]) / 2 < box[2] and box[1] <= (c["top"] + c["bottom"]) / 2 < box[3]
+            for boxes in in_cells for box in boxes)]
+        rotated = [w["text"] for turned in turned_upright(sideways)
+                   for w in extract_words(turned, x_tolerance_ratio=0.15)]
         return {
             "lines": lines,
             "tables": tables,
@@ -176,6 +193,17 @@ class PdfParser:
             "images": len(images),
             "failed": failed,
         }
+
+    @staticmethod
+    def _turned(page: Any) -> Any:
+        """The page the way it is read. A wide table is often printed sideways."""
+        turn = reading_direction(page.chars)
+        if not turn:
+            return page
+        source = copy.copy(page.page_obj)
+        source.rotate = (page.rotation + turn) % 360
+        source.attrs = {**source.attrs, "Rotate": source.rotate}
+        return type(page)(page.pdf, source, page.page_number, page.initial_doctop)
 
     def _extract_tables(self, number: int, drawn: list[Any], words: list[dict[str, Any]],
                         chars: list[dict[str, Any]], strokes: list[dict[str, Any]],
@@ -196,7 +224,17 @@ class PdfParser:
                 continue  # a chart or a drawing whose lines happen to cross
             if is_running_text(table, words):
                 continue
-            rows = [TableRow(row, number) for row in self._cell_texts(table, chars) if any(row)]
+            texts = [[_LEADERS.sub(" ", cell) if type(cell) is str else cell for cell in row]
+                     for row in self._cell_texts(table, chars)]
+            above = tables[-1] if tables else None
+            if len(texts) == len(table.rows):
+                # The totals below a table have a name like the rows above them.
+                goes_on = above is not None and above.get("named") and above["columns"] == len(texts[0]) + 1
+                names = row_names(table, [w for w in words if id(w) not in used], 1 if goes_on else 4)
+                if names:
+                    texts = [[" ".join(w["text"] for w in names.get(i, [])), *row] for i, row in enumerate(texts)]
+                    used.update(id(word) for row_words in names.values() for word in row_words)
+            rows = [TableRow(row, number) for row in texts if any(row)]
             columns = max((len(row) for row in rows), default=0)
             if columns < 2:
                 continue  # a frame around text, not a table
@@ -204,12 +242,31 @@ class PdfParser:
                 x, y = (word["x0"] + word["x1"]) / 2, (word["top"] + word["bottom"]) / 2
                 if any(c[0] <= x <= c[2] and c[1] <= y <= c[3] for c in table.cells):
                     used.add(id(word))
-            tables.append({"bbox": tuple(table.bbox), "rows": rows, "columns": columns})
+            if above and self._goes_below(above, table, rows):
+                above["rows"] += rows
+                above["cells"] += table.cells
+                above["bbox"] = (*above["bbox"][:3], table.bbox[3])
+                continue
+            tables.append({"bbox": tuple(table.bbox), "rows": rows, "columns": columns, "cells": table.cells,
+                           "named": len(table.rows[0].cells) < columns})
         for table in open_tables([w for w in words if id(w) not in used]):
             used.update(id(word) for word in table.pop("words"))
             table["rows"] = [TableRow(row, number) for row in table["rows"]]
             tables.append(table)
         return tables, used
+
+    @staticmethod
+    def _goes_below(above: dict[str, Any], table: Any, rows: list[TableRow]) -> bool:
+        """Whether a drawn table is the last part of the one above, often a
+        row of totals, set apart by a little space."""
+        if "cells" not in above or above["columns"] != len(rows[0]):
+            return False
+        height = max(cell[3] - cell[1] for cell in table.rows[0].cells if cell)
+        edges = [sorted({round(x) for c in cells for x in (c[0], c[2])}) for cells in (above["cells"], table.cells)]
+        values = [is_value(cell) for cell in rows[0][1:] if cell]
+        return 0 <= table.bbox[1] - above["bbox"][3] < 1.5 * height \
+            and len(edges[0]) == len(edges[1]) and all(abs(a - b) <= 2 for a, b in zip(*edges)) \
+            and bool(values) and all(values)
 
     @staticmethod
     def _ruled_tables(number: int, drawn: list[Any], words: list[dict[str, Any]], strokes: list[dict[str, Any]],
@@ -249,33 +306,50 @@ class PdfParser:
             return [c for c in chars if box[0] <= (c["x0"] + c["x1"]) / 2 < box[2]
                     and box[1] <= (c["top"] + c["bottom"]) / 2 < box[3]]
 
-        text_of: dict[Any, str] = {}
-        for row in table.rows:
-            in_row = inside(row.bbox, chars)
-            for cell in filter(None, row.cells):
-                joined = ""
-                own = inside(cell, in_row)
-                spare = cell[2] - cell[0] - max((c["x1"] for c in own), default=0) + min(
-                    (c["x0"] for c in own), default=0)
-                digit = max((c["x1"] - c["x0"] for c in own if c["text"].isdigit()), default=0)
-                for line in extract_text(own, x_tolerance_ratio=0.15).splitlines():
-                    joined = join_in_cell(joined, line, spare, digit) if joined else line
-                text_of[cell] = " ".join(joined.split())
-
         columns = len(table.rows[0].cells) if table.rows else 0
         edges = [
             [row.cells[i] for row in table.rows if i < len(row.cells) and row.cells[i]]
             for i in range(columns)
         ]
+        lefts: list[Any] = [min((c[0] for c in cells), default=None) for cells in edges]
+        text_of: dict[Any, str] = {}
+        parted: dict[int, list[list[str]]] = {}
+        for number, row in enumerate(table.rows):
+            in_row = inside(row.bbox, chars)
+            by_column: list[list[dict[str, Any]]] = [[] for _ in range(columns)]
+            split = False
+            for index, cell in enumerate(row.cells):
+                if cell is None:
+                    continue
+                own = inside(cell, in_row)
+                words = extract_words([c for c in own if c["upright"]], x_tolerance_ratio=0.15, return_chars=True)
+                covered = [i for i in range(index + 1, columns) if row.cells[i] is None
+                           and lefts[i] is not None and cell[0] + 1 < lefts[i] < cell[2] - 1]
+                parts = split_cell(words, [lefts[i] for i in covered]) if len(covered) > 1 else None
+                split = split or parts is not None
+                for i, part in zip([index, *covered], parts or [words]):
+                    by_column[i] = part
+                text_of[cell] = PdfParser._cell_text(cell, own)
+            records = stacked_records(by_column)
+            if records is None and split:
+                records = [[" ".join(line.text for line in region_lines(part, 0)) if part else ""
+                            for part in by_column]]
+            if records is not None:
+                parted[number] = records
+
         rows = []
-        for row in table.rows:
-            y = (row.bbox[1] + row.bbox[3]) / 2
+        for number, row in enumerate(table.rows):
+            if number in parted:
+                rows += parted[number]
+                continue
+            # Cells merged over several rows would put the middle in a lower row.
+            y = (row.bbox[1] + min(cell[3] for cell in row.cells if cell)) / 2
             out: list[str] = []
             for index, cell in enumerate(row.cells):
                 if cell is not None:
                     out.append(text_of[cell])
                     continue
-                x = min(c[0] for c in edges[index]) + 1 if edges[index] else None
+                x = lefts[index] + 1 if lefts[index] is not None else None
                 over = next((c for c in text_of
                              if x is not None and c[0] <= x <= c[2] and c[1] <= y <= c[3]), None)
                 if over is None:
@@ -283,8 +357,23 @@ class PdfParser:
                 else:
                     beside = over in row.cells
                     out.append(MergedCell(text_of[over]) if beside else repeat_below(text_of[over]))
-            rows.append(out)
+            if not any(out) or any(text_of[cell] for cell in row.cells if cell):
+                rows.append(out)  # and not a row that only repeats the cells above it
         return rows
+
+    @staticmethod
+    def _cell_text(cell: tuple[float, float, float, float], chars: list[dict[str, Any]]) -> str:
+        joined = ""
+        spare = cell[2] - cell[0] - max((c["x1"] for c in chars), default=0) + min(
+            (c["x0"] for c in chars), default=0)
+        digit = max((c["x1"] - c["x0"] for c in chars if c["text"].isdigit()), default=0)
+        level = [c for c in chars if c["upright"]]
+        for line in extract_text(level, x_tolerance_ratio=0.15).splitlines():
+            line = reading_order(line)
+            joined = join_in_cell(joined, line, spare, digit) if joined else line
+        for turned in turned_upright([c for c in chars if not c["upright"]]):
+            joined = " ".join([joined, extract_text(turned, x_tolerance_ratio=0.15)])
+        return " ".join(joined.split())
 
     @staticmethod
     def _warn_about_missing_text(pages: list[dict[str, Any]]) -> None:
@@ -491,7 +580,9 @@ class PdfParser:
         for item in items:
             if isinstance(item, dict):
                 elements.append({
-                    **table_element(item["rows"], level, item.get("header_rows", 0), item.get("form", False)), "page": item["rows"][0].page,
+                    **table_element(without_empty_columns(item["rows"]), level, item.get("header_rows", 0),
+                                    item.get("form", False)),
+                    "page": item["rows"][0].page,
                 })
                 continue
             page = {"page": item.lines[0].page + 1} if item.lines else {}

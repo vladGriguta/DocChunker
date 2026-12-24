@@ -116,3 +116,28 @@ def test_name_of_a_group_across_the_table_is_repeated():
 def test_note_across_the_table_is_not_a_group():
     rows = [["Plan", "Price"], across("Prices without tax.", 2), *[[f"Plan {i}", str(i)] for i in range(20)]]
     assert lines(rows, size=100).count("Prices without tax.") == 1
+
+
+def test_three_rows_of_names():
+    group, party = MergedCell("State"), MergedCell("Governor")
+    element = table_element([
+        ["", "State", group, "County"], ["", "Governor", party, "Clerk"], ["", "Ann Lee", "Bo Fox", "Cy Day"],
+        ["Alcott", "55", "26", "47"], ["Denby", "40", "23", "45"]], 0)
+    assert element["header"] == ["", "State Governor Ann Lee", "State Governor Bo Fox", "County Clerk Cy Day"]
+    assert len(element["data_rows"]) == 2
+
+
+def test_long_names_above_short_values():
+    long = "Total requirement for the year, with seeds, feed and wastage (thousand tonnes)"
+    rows = [["District", long], ["Alcott", "3.5"], ["Denby", "2.3"]]
+    assert table_element(rows, 0)["header"] == ["District", long]
+
+
+def test_a_single_row_of_values_has_no_names():
+    assert table_element([["", "6"]], 0)["header"] == []
+
+
+def test_names_stay_when_there_are_no_results():
+    chunks = DocumentChunker(chunk_size=1000).apply([table_element(
+        [["Claim", "Date", "Status"], ["No results", MergedCell("No results"), MergedCell("No results")]], 0)], "x")
+    assert [c.text for c in chunks] == ["Table Header: Claim | Date | Status\nNo results"]

@@ -5,6 +5,32 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.4] - 2026-12-24
+
+Chunks change in many files, because very short ones are now joined with what stands next
+to them. Rebuild your index.
+
+### Changed
+- A line under a table, or the last item of a long list, no longer makes a chunk of a few
+  words. It joins its neighbour under the same heading when both fit in one chunk. A title
+  goes with the table below it.
+- Headers and footers that repeat on the pages of a PDF stand once, outside the sections,
+  and not in the section where they happened to be on the first page.
+- Hebrew and Arabic text in PDFs comes in the order it is read. It was backwards.
+
+### Fixed
+- PDF pages printed sideways, and column names written up the page, came out with their
+  letters in reverse.
+- PDF tables that lack some lines: without lines between the rows, all values of a column
+  were one cell; without lines between the columns, a row was one text without column names;
+  without lines on the left and right, the first or last column was missing.
+- Names of rows that stand beside the borders of a PDF table, and totals set apart below it.
+- Three and four rows of column names, and long column names above numbers.
+- In PDF tables without lines, the rows of a group whose name is written once became one row.
+- A table that holds only "No results" lost its column names.
+- E-mail and web addresses in large or bold print were taken for headings.
+- Rows of dots between a name and its value are left out.
+
 ## [0.5.3] - 2026-12-24
 
 Chunks of some PDF files and of some tables in Word files change, so rebuild the index if
