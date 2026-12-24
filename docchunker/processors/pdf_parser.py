@@ -85,12 +85,14 @@ class PdfParser:
     def _read(self, file_input: Union[str, BinaryIO]) -> list[dict[str, Any]]:
         document, source = self._open(file_input)
         second = SecondReader(source)
-        with document:
-            pages = []
-            for number, page in enumerate(document.pages):
-                pages.append(self._read_page(page, number, second))
-                page.close()
-        second.close()
+        try:
+            with document:
+                pages = []
+                for number, page in enumerate(document.pages):
+                    pages.append(self._read_page(page, number, second))
+                    page.close()
+        finally:
+            second.close()
         self._warn_about_missing_text(pages)
 
         items = self._join_pages(pages)
