@@ -1,4 +1,4 @@
-"""Chunks Word files with one tool, the way its documentation suggests.
+"""Chunks Word and PDF files with one tool, the way its documentation suggests.
 
     python benchmarks/tools.py docchunker out.json file1.docx file2.docx
     python benchmarks/tools.py docling out.json --list files.txt
@@ -7,9 +7,13 @@ Each tool needs its own environment, because their dependencies conflict:
 
     docchunker     pip install docchunker
     docling        pip install docling
-    unstructured   pip install "unstructured[docx]"
-    markitdown     pip install "markitdown[docx]" langchain-text-splitters
-    langchain      pip install langchain-community langchain-text-splitters docx2txt
+    unstructured   pip install "unstructured[docx,pdf]"
+    markitdown     pip install "markitdown[docx,pdf]" langchain-text-splitters
+    langchain      pip install langchain-community langchain-text-splitters docx2txt pypdf
+    chonkie        pip install chonkie docx2txt pypdf
+
+Chonkie splits text and does not open files, so it gets the same plain text as
+LangChain: docx2txt for Word, pypdf for PDF.
 """
 
 from __future__ import annotations
@@ -48,7 +52,7 @@ def docling() -> Callable[[str], list[str]]:
         def get_tokenizer(self) -> Callable[[str], int]:
             return self.count_tokens
 
-    converter = DocumentConverter(allowed_formats=[InputFormat.DOCX])
+    converter = DocumentConverter(allowed_formats=[InputFormat.DOCX, InputFormat.PDF])
     chunker = HybridChunker(tokenizer=Characters())
 
     def run(path: str) -> list[str]:
@@ -60,9 +64,17 @@ def docling() -> Callable[[str], list[str]]:
 
 def unstructured() -> Callable[[str], list[str]]:
     from unstructured.chunking.title import chunk_by_title
-    from unstructured.partition.docx import partition_docx
 
-    return lambda path: [c.text for c in chunk_by_title(partition_docx(filename=path), max_characters=SIZE)]
+    def run(path: str) -> list[str]:
+        if path.endswith(".pdf"):
+            from unstructured.partition.pdf import partition_pdf
+            elements = partition_pdf(filename=path)
+        else:
+            from unstructured.partition.docx import partition_docx
+            elements = partition_docx(filename=path)
+        return [chunk.text for chunk in chunk_by_title(elements, max_characters=SIZE)]
+
+    return run
 
 
 def markitdown() -> Callable[[str], list[str]]:
@@ -75,14 +87,36 @@ def markitdown() -> Callable[[str], list[str]]:
 
 
 def langchain() -> Callable[[str], list[str]]:
-    from langchain_community.document_loaders import Docx2txtLoader
+    from langchain_community.document_loaders import Docx2txtLoader, PyPDFLoader
     from langchain_text_splitters import RecursiveCharacterTextSplitter
 
     splitter = RecursiveCharacterTextSplitter(chunk_size=SIZE, chunk_overlap=0)
-    return lambda path: [d.page_content for d in splitter.split_documents(Docx2txtLoader(path).load())]
+
+    def run(path: str) -> list[str]:
+        loader = PyPDFLoader(path) if path.endswith(".pdf") else Docx2txtLoader(path)
+        return [d.page_content for d in splitter.split_documents(loader.load())]
+
+    return run
 
 
-TOOLS = {tool.__name__: tool for tool in (docchunker, docling, unstructured, markitdown, langchain)}
+def chonkie() -> Callable[[str], list[str]]:
+    import docx2txt
+    from chonkie import RecursiveChunker
+    from pypdf import PdfReader
+
+    chunker = RecursiveChunker(tokenizer="character", chunk_size=SIZE)
+
+    def run(path: str) -> list[str]:
+        if path.endswith(".pdf"):
+            text = "\n".join(page.extract_text() for page in PdfReader(path).pages)
+        else:
+            text = docx2txt.process(path)
+        return [chunk.text for chunk in chunker.chunk(text)]
+
+    return run
+
+
+TOOLS = {tool.__name__: tool for tool in (docchunker, docling, unstructured, markitdown, langchain, chonkie)}
 
 
 def main() -> None:

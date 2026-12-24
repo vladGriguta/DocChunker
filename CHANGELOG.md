@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.1] - 2026-12-24
+
+No change to the chunks.
+
+### Added
+- Documentation, guides and the benchmark at [docchunker.com/docs](https://docchunker.com/docs).
+- `benchmarks/tables.py`: 155 long Wikipedia tables in Word and PDF, and how many of their
+  cells can still be read after chunking. Chonkie and PDF files in `benchmarks/tools.py`.
+- `examples/word_numbering.py`: the numbers Word generates, with python-docx alone.
+
+### Changed
+- Description, keywords and links on PyPI. The links in the README work there too.
+
 ## [0.5.0] - 2026-12-24
 
 A review of 0.4.0 with real Word and PDF files found 46 defects, 22 of them serious:

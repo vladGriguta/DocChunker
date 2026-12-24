@@ -4,8 +4,12 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "docchunker"
-version = "0.5.0"
-description = "A specialized document chunking library for complex DOCX and PDF document structures"
+version = "0.5.1"
+description = "Document chunking library for RAG: splits DOCX and PDF files and keeps table headers, clause numbers, footnotes and headings"
+keywords = [
+    "chunking", "document chunking", "text splitter", "rag", "retrieval-augmented generation",
+    "docx", "word", "pdf", "table extraction", "document parsing", "llm", "langchain", "llamaindex",
+]
 readme = "README.md"
 requires-python = ">=3.10"
 license = {text = "MIT"}
@@ -21,9 +25,11 @@ classifiers = [
     "Programming Language :: Python :: 3.14",
     "License :: OSI Approved :: MIT License",
     "Operating System :: OS Independent",
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
-    "Topic :: Text Processing :: Markup",
+    "Topic :: Office/Business :: Office Suites",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Text Processing :: Indexing",
 ]
 dependencies = [
     "lxml>=4.9.3",
@@ -55,7 +61,11 @@ examples = [
 ]
 
 [project.urls]
-"Homepage" = "https://github.com/vladGriguta/DocChunker"
+"Homepage" = "https://docchunker.com/docs"
+"Documentation" = "https://docchunker.com/docs"
+"Source" = "https://github.com/vladGriguta/DocChunker"
+"Changelog" = "https://github.com/vladGriguta/DocChunker/blob/main/CHANGELOG.md"
+"Benchmark" = "https://docchunker.com/benchmark"
 "Bug Tracker" = "https://github.com/vladGriguta/DocChunker/issues"
 
 [tool.setuptools.packages.find]

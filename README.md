@@ -1,6 +1,8 @@
 # DocChunker
 
-Turns Word and PDF files into chunks for search and RAG. Every chunk makes sense on its own, and nothing a reader can see is dropped without telling you.
+A Python document chunking library for RAG. It splits Word (DOCX) and PDF files into chunks that keep table column names, clause numbers, footnotes and headings, and nothing a reader can see is dropped without telling you.
+
+[Documentation](https://docchunker.com/docs) · [Benchmark](https://docchunker.com/benchmark) · [Try it on your own file](https://docchunker.com/studio)
 
 ```bash
 pip install docchunker
@@ -13,7 +15,7 @@ for chunk in DocChunker(chunk_size=350).process_document("contract.docx"):
     print(chunk.text)
 ```
 
-One of the chunks of [a services agreement](benchmarks/contract.py):
+One of the chunks of [a services agreement](https://github.com/vladGriguta/DocChunker/blob/main/benchmarks/contract.py):
 
 ```
 H1: 1 Services
@@ -50,9 +52,27 @@ The list did not fit in one chunk. This middle part still says which section and
 - `chunk_size` is a limit, not a target
 - A scanned page, a damaged file or a password gives a clear message instead of a missing document
 
+## Guides
+
+- [Chunk Word documents for RAG](https://docchunker.com/docs/chunk-word-documents-for-rag)
+- [Chunk tables without losing the column names](https://docchunker.com/docs/chunk-tables-for-rag)
+- [Read automatic numbering from a .docx](https://docchunker.com/docs/python-docx-automatic-numbering), [tracked changes and template fields](https://docchunker.com/docs/python-docx-tracked-changes), [footnotes](https://docchunker.com/docs/python-docx-footnotes)
+- [Use it with LangChain](https://docchunker.com/docs/langchain) or [with LlamaIndex](https://docchunker.com/docs/llamaindex)
+
 ## How it compares
 
-Twelve facts someone could ask about in [one realistic contract](benchmarks/contract.py), and whether each tool leaves them findable in a chunk:
+Cells of 155 long Wikipedia tables that can still be read after chunking, meaning that one chunk holds the value, its column name and the first cell of its row:
+
+| | In Word | In PDF (50 tables) |
+|---|---|---|
+| **DocChunker 0.5.0** | **100.0%** | **99.4%** |
+| Docling 2.159 | 99.1% | 98.2% |
+| Unstructured 0.27.40 | 23.9% | 32.7% |
+| LangChain loaders with its recursive splitter | 21.6% | 54.4% |
+| MarkItDown 0.1.10 with LangChain's Markdown splitter | 18.8% | 33.5% |
+| Chonkie 1.7.0 | 18.7% | 57.8% |
+
+Twelve facts someone could ask about in [one realistic contract](https://github.com/vladGriguta/DocChunker/blob/main/benchmarks/contract.py), and whether each tool leaves them findable in a chunk:
 
 | | Facts found |
 |---|---|
@@ -61,6 +81,7 @@ Twelve facts someone could ask about in [one realistic contract](benchmarks/cont
 | Unstructured 0.27.40 | 10 of 12 |
 | MarkItDown 0.1.10 with LangChain's Markdown splitter | 9 of 12 |
 | LangChain `Docx2txtLoader` with its recursive splitter | 8 of 12 |
+| Chonkie 1.7.0 with the same loader | 8 of 12 |
 | DocChunker 0.4.0 | 4 of 12 |
 
 How much of the visible text reaches the chunks, on 491 public Word files from Apache POI and LibreOffice:
@@ -74,7 +95,7 @@ How much of the visible text reaches the chunks, on 491 public Word files from A
 | Docling | 97.3% | 24% |
 | DocChunker 0.4.0 | 94.3% | 36% |
 
-These are tests made by the author of one of the tools, and the public files were also used to find bugs in it. PDF reading was compared only with 0.4.0. [Method, limits and scripts](benchmarks/README.md) are in the repository, so you can check them or run them on your own files. If you need scans, images, slides or web pages, Docling and Unstructured cover far more formats.
+These are tests made by the author of one of the tools, and the public files were also used to find bugs in it. [Method, limits and scripts](https://github.com/vladGriguta/DocChunker/blob/main/benchmarks/README.md) are in the repository, so you can check them or run them on your own files. If you need scans, images, slides or web pages, Docling and Unstructured cover far more formats.
 
 ## Measure it on your documents
 
@@ -132,7 +153,7 @@ chunker.process_documents("folder", "*.docx")                           # a fold
 
 Each chunk has `text` and `metadata`: `document_id`, `source_type`, `node_type` (paragraph, paragraph_group, list_container, table_rows, table_header_only), `headings`, `num_chars`, and `page` for PDF. A chunk cut from something longer also has `is_split`, `split_index` and `split_total`. Lists and tables have `has_overlap` and `overlap_elements`.
 
-With LangChain: `Document(chunk.text, metadata=chunk.metadata)`. With LlamaIndex: `TextNode(text=chunk.text, metadata=chunk.metadata)`. A complete example is in [examples/langchain_demo.py](examples/langchain_demo.py).
+With LangChain: `Document(chunk.text, metadata=chunk.metadata)`. With LlamaIndex: `TextNode(text=chunk.text, metadata=chunk.metadata)`. A complete example is in [examples/langchain_demo.py](https://github.com/vladGriguta/DocChunker/blob/main/examples/langchain_demo.py).
 
 ## Limits
 
