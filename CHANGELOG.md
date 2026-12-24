@@ -7,10 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.5.6] - 2026-12-24
 
-PDF chunks change in many files with tables, charts or formulas, so rebuild the index for
-those. Word files change only where a table has long column names above numbers.
+PDF chunks change in many files with tables, charts, formulas or several columns of text, so
+rebuild the index for those. Word files change only where a table has long column names above numbers.
 
 ### Fixed
+- PDF pages with three columns of text, as in gazettes and newsletters, were read straight
+  across when the lines of the columns stand at different heights, which mixed sentences.
+- PDF paragraphs were cut into single lines when a page number or a running title stands
+  further to the right than the text.
+- PDF tables without lines where one name stands above two or more columns, such as "2010"
+  above "Number" and "Percent": the values shared a cell, or the upper name was lost. Each
+  value now has its own column and both names.
+- Decimal numbers below each other in one cell were joined: "99.0" and "96.3" became
+  "99.096.3".
 - Text with wide spaces, formulas and the labels of a chart in PDFs were taken for tables of
   a single row. They are text again.
 - PDF tables without lines where the rows stand close together, such as accounts: several

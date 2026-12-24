@@ -55,6 +55,7 @@ def test_table_without_lines_keeps_its_names_on_every_page(text):
     ("1.250.0", "00", 14, "1.250.000"),
     ("$278,00", "0", 60, "$278,00 0"),  # there was room, so these are two values
     ("12.50", "14.00", 14, "12.50 14.00"),
+    ("99.0", "96.3", 14, "99.0 96.3"),
     ("2026", "2027", 14, "2026 2027"),
 ])
 def test_only_numbers_that_did_not_fit_are_joined(first, second, spare, expected):

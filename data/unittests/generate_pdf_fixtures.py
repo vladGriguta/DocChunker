@@ -349,7 +349,7 @@ def odd_layouts() -> bytes:
     rest += [show(x, 90 + 30 * i, cell) for i in range(3)
              for x, cell in zip(columns, (f"B-{i}", f"Ink of kind {i}", f"Call shop {i}"))]
     return write_pdf(["\n".join(page), "\n".join(rest), shaded_cells(), expenses(), accounts(),
-                      *repeated_names()])
+                      *repeated_names(), three_columns(), shared_names()])
 
 
 def shaded_cells() -> str:
@@ -406,6 +406,35 @@ def accounts() -> str:
     page.append(show(60, 640, "Payments by type"))
     for i, (name, amount) in enumerate((("Card", "- 48.50"), ("Cash", "- 12.00"), ("Refund", "3.20"), ("Fee", "0.00"))):
         page += [show(60 + 120 * i, 680, f"{name} payments"), show(60 + 120 * i, 691, amount)]
+    return "\n".join(page)
+
+
+def three_columns() -> str:
+    """A gazette: three columns whose lines stand at different heights, and a
+    running title further to the right than the text."""
+    page = [show(500, 30, "Gazette of the harbour 7")]
+    names = (("north", "boats"), ("middle", "cranes"), ("south", "ropes"))
+    for i, (side, goods) in enumerate(names):
+        text = " ".join(f"The {side} pier takes {goods} on day {day} and the keeper of it writes down"
+                        f" how many {goods} came and who had sent them." for day in range(1, 6)).split()
+        lines = [""]
+        for word in text:
+            if len(lines[-1]) + len(word) > 29:
+                lines.append("")
+            lines[-1] = f"{lines[-1]} {word}".strip()
+        page += [show(50 + 165 * i, 80 + 4 * i + 13 * n, line) for n, line in enumerate(lines)]
+    return "\n".join(page)
+
+
+def shared_names() -> str:
+    """A table without lines whose upper names stand above two columns each."""
+    page = [show(60, 60, "Berths by season"), show(168, 90, "All of the berths"), show(308, 90, "New berths only")]
+    page += [show(x, 102, name) for x, name in zip((60, 160, 215, 300, 355), ("Pier", *("Number", "Percent") * 2))]
+    rows = (("North", "135", "53", "61", "48"), ("Middle", "72", "28", "39", "31"), ("South", "48", "19", "27", "21"),
+            ("Island", "1,205", "47", "310", "25"))
+    for i, (name, *values) in enumerate(rows):
+        page.append(show(60, 120 + 14 * i, name))
+        page += [show(x - 4.5 * len(v), 120 + 14 * i, v) for x, v in zip((186, 240, 326, 380), values)]
     return "\n".join(page)
 
 
