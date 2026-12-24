@@ -60,9 +60,11 @@ class TestLinesThatIntroduce:
             "4.2 The times to answer are:\nSeverity: Critical | Time: 1 hour",
         ]
 
-    def test_ordinary_paragraph_stays_on_its_own(self):
-        chunks = chunk([paragraph("Some context."), bullet_list(item("entry"))])
-        assert [c.text for c in chunks] == ["Some context.", "- entry"]
+    def test_ordinary_paragraph_is_not_repeated(self):
+        items = [item(f"entry {i} with a few more words") for i in range(30)]
+        chunks = chunk([paragraph("Some context."), bullet_list(*items)], size=300)
+        assert len(chunks) > 3
+        assert sum("Some context." in c.text for c in chunks) == 1
 
     def test_long_paragraph_is_not_repeated(self):
         text = "word " * 100 + "as follows:"

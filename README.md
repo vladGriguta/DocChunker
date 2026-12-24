@@ -141,7 +141,7 @@ On 1,190 Romanian questions, the right paragraph comes first:
 | | Default | |
 |---|---|---|
 | `chunk_size` | 1000 | Most characters in a chunk, headings included |
-| `min_chunk_size` | a quarter of `chunk_size` | Short paragraphs under the same heading are merged up to this size |
+| `min_chunk_size` | a quarter of `chunk_size` | Shorter paragraphs, and what is left of a list, join their neighbour under the same heading |
 | `num_overlapping_elements` | 0 | List items or table rows repeated from the previous chunk |
 
 ```python
@@ -161,7 +161,7 @@ With LangChain: `Document(chunk.text, metadata=chunk.metadata)`. With LlamaIndex
 - Charts, diagrams, comments and embedded files are left out, and so is the table of contents, because it repeats the headings.
 - A PDF does not say what is a heading, a list or a table. Those are recognised from the layout, and unusual layouts can go wrong.
 - A two-column form without colons after its labels is read as a table with column names.
-- Right-to-left scripts have not been tested.
+- Hebrew and Arabic text in a PDF is put in reading order, but the columns of its tables stay in order from left to right.
 
 ## Licence
 

@@ -14,6 +14,9 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any
 
+from docchunker.processors.tables import is_value
+from docchunker.utils.text_utils import reading_order
+
 _BOLD_FONT = re.compile(r"bold|black|heavy|semibd|demi", re.IGNORECASE)
 _SENTENCE_END = re.compile(r"[.!?:;…][\"'”’»)]*$")
 _HYPHENS = "-\u2010\u00ad"
@@ -45,6 +48,8 @@ class Line:
     justified: bool = False
     #: Where the text after a label starts, as in "2019-2021    Engineer".
     label_end: float | None = None
+    #: "header" or "footer" when other pages repeat it there.
+    repeated: str = ""
 
     @property
     def is_full(self) -> bool:
@@ -148,7 +153,10 @@ def mark_unreadable(chars: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], 
     count, marked, in_run = 0, [], False
     for char in chars:
         if not is_unreadable(char["text"]):
-            marked.append(char)
+            # Two Arabic letters drawn as one come in the order they are read,
+            # unlike everything else on the page.
+            text = char["text"]
+            marked.append({**char, "text": text[::-1]} if len(text) > 1 and reading_order(text) != text else char)
             in_run = False
             continue
         count += 1
@@ -157,6 +165,37 @@ def mark_unreadable(chars: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], 
             marked.append({**char, "text": " " if control else "\ufffd"})
         in_run = not control
     return marked, count
+
+
+def reading_direction(chars: list[dict[str, Any]]) -> int:
+    """How far most of the text on a page is turned: 0, 90, 180 or 270 degrees,
+    counted against the clock. 0 unless nearly all of it runs the same way."""
+    turns = Counter(_turn(char) for char in chars if char["text"].strip())
+    if not turns:
+        return 0
+    turn, count = turns.most_common(1)[0]
+    return turn if count > 0.8 * sum(turns.values()) else 0
+
+
+def _turn(char: dict[str, Any]) -> int:
+    a, b = (char.get("matrix") or (1, 0))[:2]
+    return round(math.degrees(math.atan2(b, a)) / 90) * 90 % 360
+
+
+def turned_upright(chars: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
+    """Characters written up or down the page, laid out as if they ran from left
+    to right. One list for each of the two directions, without the empty ones."""
+    up: list[dict[str, Any]] = []
+    down: list[dict[str, Any]] = []
+    for char in chars:
+        x0, x1, top, bottom = char["x0"], char["x1"], char["top"], char["bottom"]
+        if _turn(char) == 270:
+            place, target = (top, bottom, -x1, -x0), down
+        else:
+            place, target = (-bottom, -top, x0, x1), up
+        target.append({**char, "x0": place[0], "x1": place[1], "top": place[2], "bottom": place[3],
+                       "doctop": place[2], "width": bottom - top, "height": x1 - x0, "upright": True})
+    return [turned for turned in (up, down) if turned]
 
 
 def split_off_slanted(chars: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], str]:
@@ -327,7 +366,7 @@ def _make_line(row: list[dict[str, Any]], page: int) -> Line:
     baseline = max((c["bottom"] for c in chars if abs(c["size"] - size) < 0.6), default=row[0]["bottom"])
     bold = sum(1 for c in chars if _BOLD_FONT.search(c["fontname"]))
     return Line(
-        text=" ".join(_word_text(word, size, baseline) for word in row),
+        text=reading_order(" ".join(_word_text(word, size, baseline) for word in row)),
         x0=row[0]["x0"],
         x1=max(word["x1"] for word in row),
         top=min(word["top"] for word in row),
@@ -712,7 +751,7 @@ def _cells(rows: list[list[dict[str, Any]]], columns: list[tuple[float, float]])
             middle = (word["x0"] + word["x1"]) / 2
             index = min(range(len(columns)), key=lambda i: max(columns[i][0] - middle, middle - columns[i][1], 0))
             cells[index] = f"{cells[index]} {word['text']}".strip()
-        lines.append(cells)
+        lines.append([reading_order(cell) for cell in cells])
     return lines
 
 
@@ -750,7 +789,12 @@ def _band_rows(band: list[list[dict[str, Any]]], columns: list[tuple[float, floa
         gaps = [min(w["top"] for w in b) - max(w["bottom"] for w in a) for a, b in zip(band, band[1:])]
         between = sorted(gap for gap, start in zip(gaps, starts[1:]) if start)
         usual = between[len(between) // 2] if between else 0.0
-        starts = [True] + [start and gap > 0.6 * usual - 0.5 for start, gap in zip(starts[1:], gaps)]
+        # As far down as the next row, a line without a first cell is a row too:
+        # the first cell covers several rows, or the name is not repeated.
+        far = sum(starts) > 2 and usual > 0.6 * (band[0][0]["bottom"] - band[0][0]["top"])
+        starts = [True] + [
+            start and gap > 0.6 * usual - 0.5 or far and gap > 0.8 * usual and sum(map(bool, cells)) > 1
+            for start, gap, cells in zip(starts[1:], gaps, lines[1:])]
 
     rows: list[list[str]] = []
     for start, line in zip(starts, lines):
@@ -859,6 +903,116 @@ def open_tables(words: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return tables
 
 
+def missing_sides(tables: list[Any], edges: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The outer vertical lines that tables were drawn without.
+
+    Their horizontal lines go on past the last vertical one, and what stands
+    there is the first or the last column.
+    """
+    sides = []
+    level = [edge for edge in edges if edge["orientation"] == "h"]
+    for table in tables:
+        left, top, right, bottom = table.bbox
+        borders = sorted({round(y) for row in table.rows for y in (row.bbox[1], row.bbox[3])})
+        if len(borders) < 4:
+            continue
+        inside = [e for e in level if top - 2 <= e["top"] <= bottom + 2]
+        for beyond in (True, False):
+            ends: dict[int, set[int]] = {}  # how many borders end at the same place outside
+            for border in borders:
+                near = [e for e in inside if abs(e["top"] - border) < 2]
+                reach = left if beyond else right
+                for edge in sorted(near, key=lambda e: e["x0"] if not beyond else -e["x1"]):
+                    if edge["x0"] <= reach + 2 and edge["x1"] >= reach - 2:
+                        reach = min(reach, edge["x0"]) if beyond else max(reach, edge["x1"])
+                if abs(reach - (left if beyond else right)) > 12:
+                    ends.setdefault(round(reach / 3), set()).add(border)
+            place, rows = max(ends.items(), key=lambda item: len(item[1]), default=(0, set()))
+            if len(rows) >= max(3, 0.35 * len(borders)):
+                x = 3 * place
+                sides.append({"object_type": "line", "x0": x, "x1": x, "top": min(rows), "bottom": max(rows),
+                              "width": 0, "height": max(rows) - min(rows), "orientation": "v"})
+    return sides
+
+
+def row_names(table: Any, words: list[dict[str, Any]], needed: int = 4) -> dict[int, list[dict[str, Any]]]:
+    """Names of the rows that stand to the left of the grid, by row.
+
+    A sheet printed with borders around the numbers only looks like this. Text
+    that happens to stand beside a table does not have one short line per row.
+    """
+    left, top, _, bottom = table.bbox
+    beside = [w for w in words if w["x1"] < left + 2 and top < (w["top"] + w["bottom"]) / 2 < bottom]
+    if not beside:
+        return {}
+    names: dict[int, list[dict[str, Any]]] = {}
+    for line in _rows(beside):
+        middle = (line[0]["top"] + line[0]["bottom"]) / 2
+        index = next((i for i, row in enumerate(table.rows)
+                      if row.bbox[1] <= middle < min(c[3] for c in row.cells if c)), None)
+        if index is None or index in names or len(" ".join(w["text"] for w in line)) > 40 \
+                or any(b["x0"] - a["x1"] > a["chars"][0]["size"] for a, b in zip(line, line[1:])):
+            return {}
+        names[index] = line
+    filled = [i for i, row in enumerate(table.rows) if any(
+        row.bbox[1] <= (w["top"] + w["bottom"]) / 2 < row.bbox[3] and left <= w["x0"] < table.bbox[2] for w in words)]
+    return names if len(names) >= max(needed, 0.6 * len(filled)) else {}
+
+
+def split_cell(words: list[dict[str, Any]], edges: list[float]) -> list[list[dict[str, Any]]] | None:
+    """The words of one drawn cell by column, when lines are missing in it.
+
+    A file may draw the lines between columns only around the column names. The
+    cell below them then covers several columns and holds a value for each. In
+    a sentence that runs across the table some word crosses an edge, or the
+    gap at an edge is no wider than between any two words.
+    """
+    parts: list[list[dict[str, Any]]] = [[] for _ in range(len(edges) + 1)]
+    for word in words:
+        if any(word["x0"] < edge - 1 and word["x1"] > edge + 1 for edge in edges):
+            return None
+        parts[sum(word["x0"] + word["x1"] > 2 * edge for edge in edges)].append(word)
+    if sum(map(bool, parts)) < max(3, len(parts) / 2):
+        return None
+    for row in _rows(words):
+        for left, right in zip(row, row[1:]):
+            size = left["chars"][0]["size"]
+            if right["x0"] - left["x1"] < 0.6 * size and any(
+                    left["x0"] + left["x1"] < 2 * edge < right["x0"] + right["x1"] for edge in edges):
+                return None
+    return parts
+
+
+def stacked_records(columns: list[list[dict[str, Any]]]) -> list[list[str]] | None:
+    """The rows of a table that has no lines between them, or None.
+
+    Such a file draws one tall row. Two columns that hold nothing but one value
+    on most of their lines tell it from cells with a few lines of text.
+    """
+    place = {id(word): index for index, column in enumerate(columns) for word in column}
+    grid: list[list[str]] = []
+    for row in _rows([word for column in columns for word in column]):
+        cells: list[list[str]] = [[] for _ in columns]
+        for word in row:
+            cells[place[id(word)]].append(word["text"])
+        grid.append([reading_order(" ".join(cell)) for cell in cells])
+    if len(grid) < 3:
+        return None
+    values = [index for index, column in enumerate(zip(*grid))
+              if sum(map(bool, column)) >= max(3, 0.6 * len(grid))
+              and all(is_value(cell) for cell in column if cell)]
+    if len(values) < 2:
+        return None
+    records: list[list[str]] = []
+    for cells_of_line in grid:
+        text = next(filter(None, cells_of_line))
+        if records and text[0].islower() and not any(cells_of_line[index] for index in values):
+            records[-1] = [f"{above} {below}".strip() for above, below in zip(records[-1], cells_of_line)]
+        else:
+            records.append(cells_of_line)
+    return records
+
+
 def region_lines(words: list[dict[str, Any]], page: int) -> list[Line]:
     lines = [_make_line(row, page) for row in _rows(words)]
     ends = sorted(line.x1 for line in lines)
@@ -960,7 +1114,7 @@ def same_paragraph(paragraph: Paragraph, line: Line, starts_item: bool,
                    leading: dict[float, float]) -> bool:
     """Whether a line continues the paragraph right above it."""
     last = paragraph.lines[-1]
-    if starts_item or abs(last.size - line.size) > 0.6 or _changes_weight(last, line):
+    if starts_item or last.repeated != line.repeated or abs(last.size - line.size) > 0.6 or _changes_weight(last, line):
         return False
     usual = max(leading.get(line.size, 1.2 * line.size), line.size)
     ended = _SENTENCE_END.search(last.text) is not None and not line.text[:1].islower()
@@ -994,7 +1148,7 @@ def same_paragraph(paragraph: Paragraph, line: Line, starts_item: bool,
 def goes_on(paragraph: Paragraph, following: Paragraph) -> bool:
     """Whether a paragraph cut by a column or page break goes on in another."""
     last, first = paragraph.lines[-1], following.lines[0]
-    if abs(last.size - first.size) > 0.6 or _changes_weight(last, first):
+    if last.repeated != first.repeated or abs(last.size - first.size) > 0.6 or _changes_weight(last, first):
         return False
     if first.text[:1].islower():
         return True

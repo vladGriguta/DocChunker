@@ -18,8 +18,8 @@ from docchunker.processors.document_chunker import DocumentChunker
 DOC_ID = "synthetic-doc"
 
 
-def make_chunker(chunk_size: int = 1000, overlap: int = 0) -> DocumentChunker:
-    return DocumentChunker(chunk_size=chunk_size, num_overlapping_elements=overlap)
+def make_chunker(chunk_size: int = 1000, overlap: int = 0, min_chunk_size: int | None = None) -> DocumentChunker:
+    return DocumentChunker(chunk_size, num_overlapping_elements=overlap, min_chunk_size=min_chunk_size)
 
 
 def paragraph(content: str, level: int = 0) -> dict:
@@ -331,7 +331,7 @@ class TestMetadataContract:
                 },
             ])
         ]
-        chunks = make_chunker().apply(nodes, DOC_ID, source_format="docx")
+        chunks = make_chunker(min_chunk_size=1).apply(nodes, DOC_ID, source_format="docx")
 
         assert len(chunks) == 3
         for chunk in chunks:

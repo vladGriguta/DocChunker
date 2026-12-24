@@ -319,6 +319,76 @@ def bank_statement() -> bytes:
             ("3 Mar 2025", "CAR", "Domain name", "ID: 7777-abcd", "9.20", "", "66.40"),
         ], ("75.60", "0.00", "- 23.50", "52.10")),
     ]
+    return write_pdf(pages)
+
+
+def few_lines() -> bytes:
+    """Tables of invented figures that lack some of their lines, one on each page."""
+    def show(x, y, text, size=9, up=False):
+        text = text.replace("(", r"\(").replace(")", r"\)")
+        turn = "0 1 -1 0" if up else "1 0 0 1"
+        return f"BT /F1 {size} Tf {turn} {x} {842 - y} Tm ({text}) Tj ET"
+
+    def line(x0, y0, x1, y1):
+        return f"{x0} {842 - y0} m {x1} {842 - y1} l S"
+
+    def grid(xs, ys):
+        return [line(x, ys[0], x, ys[-1]) for x in xs] + [line(xs[0], y, xs[-1], y) for y in ys]
+
+    # Names written up the page, and one tall cell for each column.
+    names = ("District", "Population (thousands)", "Rice (tonnes)", "Surplus (tonnes)")
+    xs = (60, 180, 260, 340, 420)
+    tall = [show(60, 60, "Harvest by district"), *grid(xs, (80, 200, 300))]
+    tall += [show(x + (10 if i == 0 else 40), 190, name, up=i > 0) for i, (x, name) in enumerate(zip(xs, names))]
+    for i, row in enumerate((("Northvale", "23", "278", "17"), ("Eastmoor", "15", "350", "130"),
+                             ("Southport", "17", "623", "-10"), ("Westbrook", "6", "448", "463"))):
+        tall += [show(x + 10, 220 + 20 * i, cell) for x, cell in zip(xs, row)]
+
+    # The same for the lines between columns: only the names have them.
+    xs = (60, 160, 220, 280, 340, 400)
+    open_rows = [show(60, 60, "Samples by country"), *grid((60, 160, 280, 400), (80, 100)),
+                 *grid(xs, (100, 120)), line(60, 80, 60, 200), line(400, 80, 400, 200)]
+    open_rows += [show(65, 94, "Country"), show(200, 94, "2023"), show(320, 94, "2024")]
+    open_rows += [show(x + 5, 114, name) for x, name in zip(xs[1:], ("Tests", "Positive", "Tests", "Positive"))]
+    for i, row in enumerate((("Austria", "109", "0.9", "93", "1.1"), ("Germany", "123", "0.8", "290", "0.7"),
+                             ("Spain", "36", "0", "40", "0"), ("Total", "268", "0.8", "423", "0.7"))):
+        open_rows += [show(x + 5, 134 + 20 * i, cell) for x, cell in zip(xs, row)]
+        open_rows.append(line(60, 140 + 20 * i, 400, 140 + 20 * i))
+
+    # No line on the left and on the right.
+    sides = [show(60, 60, "Growth in percent"), *[line(x, 80, x, 180) for x in (140, 220, 300)]]
+    sides += [line(60, y, 380, y) for y in range(80, 181, 20)]
+    for i, row in enumerate((("Year", "Finland", "Sweden", "Norway"), ("1996", "3.7", "1.6", "5.1"),
+                             ("2000", "5.0", "4.5", "3.2"), ("2005", "2.9", "3.3", "2.7"), ("2010", "3.4", "6.6", "0.6"))):
+        sides += [show(65 + 80 * j, 94 + 20 * i, cell) for j, cell in enumerate(row)]
+
+    # Names of the rows beside the grid, and the totals set apart.
+    beside = [show(60, 60, "Votes by town"), *grid((140, 220, 300, 380), range(80, 181, 20)),
+              *grid((140, 220, 300, 380), (190, 210))]
+    for i, row in enumerate((("", "Voters", "Yes", "No"), ("Alcott", "963", "439", "55"), ("Brierley", "923", "393", "40"),
+                             ("Carrow", "1026", "349", "30"), ("Denby", "1212", "423", "56"))):
+        beside += [show(60 + 82 * j, 94 + 20 * i, cell) for j, cell in enumerate(row)]
+    beside += [show(60 + 82 * j, 204, cell) for j, cell in enumerate(("Totals", "4124", "1604", "181"))]
+
+    # A page turned on its side.
+    sideways = [show(60, 780, "Coverage by state", up=True)]
+    for i, row in enumerate((("State", "Men", "Women"), ("Kerala", "2161", "3195"), ("Tamil Nadu", "2134", "2858"),
+                             ("Karnataka", "2467", "2894"))):
+        sideways += [show(100 + 20 * i, 775 - 150 * j, cell, up=True) for j, cell in enumerate(row)]
+    sideways += [line(86 + 20 * i, 780, 86 + 20 * i, 330) for i in range(5)]
+    sideways += [line(86, y, 166, y) for y in (780, 630, 480, 330)]
+
+    # White space only: a name that covers several rows is written once.
+    spaces = [show(60, 60, "Sales by region")]
+    for i, row in enumerate((("Department", "Region", "First half", "Second half"), ("Electronics", "All", "523", "701"),
+                             ("Furniture", "All", "393", "413"), ("Clothing", "North", "134", "343"),
+                             ("", "South", "98", "255"), ("", "East", "76", "193"), ("Appliances", "All", "424", "539"))):
+        spaces += [show(60 + 110 * j, 100 + 40 * i, cell) for j, cell in enumerate(row)]
+    return write_pdf(["\n".join(page) for page in (tall, open_rows, sides, beside, sideways, spaces)])
+
+
+def write_pdf(pages: list[str]) -> bytes:
+    """A PDF from the drawing instructions of its pages."""
     objects = ["<< /Type /Catalog /Pages 2 0 R >>", "",
                "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
                "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>"]
@@ -339,6 +409,7 @@ def bank_statement() -> bytes:
 
 def main() -> None:
     (OUTPUT_DIR / "layout_statement.pdf").write_bytes(bank_statement())
+    (OUTPUT_DIR / "layout_few_lines.pdf").write_bytes(few_lines())
     with tempfile.TemporaryDirectory() as folder:
         for name, build in (("layout_two_columns", two_columns), ("layout_long_table", long_table),
                             ("layout_numbered_lines", numbered_lines),

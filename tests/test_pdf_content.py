@@ -69,7 +69,7 @@ class TestTablesOverPages:
 class TestTablesWithoutLines:
     @pytest.fixture
     def chunks(self):
-        return chunks_of("layout_open_tables.pdf", chunk_size=2000)
+        return chunks_of("layout_open_tables.pdf", chunk_size=2000, min_chunk_size=1)
 
     def test_price_list(self, chunks):
         (prices,) = (c for c in chunks if c.metadata["headings"] == ["Lista de prețuri"])

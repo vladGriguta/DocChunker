@@ -19,27 +19,105 @@ class _Element(NamedTuple):
     group: str = ""
 
 
+class _Piece(NamedTuple):
+    """The content of a chunk, before its headings are written above it."""
+
+    headings: list[str]
+    content: str
+    node_type: str
+    page: int | None
+    lead_in: str
+    extra: dict[str, Any]
+
+    @property
+    def is_text(self) -> bool:
+        return self.node_type in ("paragraph", "paragraph_group")
+
+
 class _Output:
     """Collects the chunks of one document."""
 
-    def __init__(self, document_id: str, source_format: str, chunk_size: int):
-        self.chunks: list[Chunk] = []
+    def __init__(self, document_id: str, source_format: str, chunk_size: int, min_chunk_size: int):
+        self._pieces: list[_Piece] = []
         self._document_id = document_id
         self._source_format = source_format
         self._chunk_size = chunk_size
+        self._min_chunk_size = min_chunk_size
 
-    def add(self, headings: list[str], content: str, node_type: str, page: int | None, **extra: Any) -> None:
-        text = heading_prefix(headings, self._chunk_size) + content
-        if page is not None:
-            extra["page"] = page
-        self.chunks.append(Chunk(text=text, metadata={
+    def add(self, headings: list[str], content: str, node_type: str, page: int | None,
+            lead_in: str = "", **extra: Any) -> None:
+        self._pieces.append(_Piece(list(headings), content, node_type, page, lead_in, extra))
+
+    def chunks(self) -> list[Chunk]:
+        return [self._chunk(piece) for piece in self._without_scraps()]
+
+    def _chunk(self, piece: _Piece) -> Chunk:
+        text = heading_prefix(piece.headings, self._chunk_size) + piece.content
+        page = {"page": piece.page} if piece.page is not None else {}
+        return Chunk(text=text, metadata={
             "document_id": self._document_id,
             "source_type": self._source_format,
-            "node_type": node_type,
-            "headings": list(headings),
+            "node_type": piece.node_type,
+            "headings": piece.headings,
             "num_chars": len(text),
-            **extra,
-        }))
+            **piece.extra,
+            **page,
+        })
+
+    def _without_scraps(self) -> list[_Piece]:
+        """Puts very short pieces together with what stands next to them.
+
+        A line under a table, or the last item of a long list, says little in a
+        chunk of its own. It joins its neighbour under the same heading when
+        the two fit in one chunk. A short table or list says enough: it does
+        not join a long paragraph.
+        """
+        pieces: list[_Piece] = []
+        for index, piece in enumerate(self._pieces):
+            following = self._pieces[index + 1] if index + 1 < len(self._pieces) else None
+            joined = self._join(pieces[-1], piece) if pieces else None
+            # A short line above a table or list belongs to that. Between two of
+            # them a title does, and a note that ends in a full stop does not.
+            goes_up = pieces and self._is_short(pieces[-1]) and (
+                pieces[-1].is_text or piece.content.rstrip().endswith("."))
+            if joined is not None and not goes_up and following is not None \
+                    and piece.is_text and not following.is_text and self._join(piece, following) is not None:
+                joined = None
+            if joined is None:
+                pieces.append(piece)
+            else:
+                pieces[-1] = joined
+        return pieces
+
+    def _is_short(self, piece: _Piece) -> bool:
+        return len(piece.content) < self._min_chunk_size
+
+    def _join(self, first: _Piece, second: _Piece) -> _Piece | None:
+        """Two pieces as one, or None when they should stay apart."""
+        both_lists = first.node_type == second.node_type == "list_container"
+        short_text = first.is_text and self._is_short(first) or second.is_text and self._is_short(second)
+        short_list = both_lists and (self._is_short(first) or self._is_short(second))
+        if first.headings != second.headings or not (short_text or short_list) \
+                or first.extra.get("is_split") and second.extra.get("is_split") or second.extra.get("has_overlap"):
+            return None
+        content, separator = second.content, DocumentChunker.PARAGRAPH_SEPARATOR
+        if both_lists and first.lead_in == second.lead_in:
+            separator = "\n"
+            content = content.removeprefix(second.lead_in + "\n") if second.lead_in else content
+        content = first.content + separator + content
+        if len(heading_prefix(first.headings, self._chunk_size)) + len(content) > self._chunk_size:
+            return None
+        extra = {**second.extra, **first.extra}
+        if second.extra.get("is_split"):
+            extra.update(second.extra)
+        if first.is_text and second.is_text:
+            node_type = "paragraph_group"
+            extra["num_merged_elements"] = sum(p.extra.get("num_merged_elements", 1) for p in (first, second))
+        else:
+            node_type = second.node_type if first.is_text else first.node_type
+            extra.pop("num_merged_elements", None)
+        return _Piece(first.headings, content, node_type, first.page if first.page is not None else second.page,
+                      first.lead_in, extra)
 
 
 def heading_prefix(headings: list[str], chunk_size: int) -> str:
@@ -100,9 +178,9 @@ class DocumentChunker:
             document_id: Identifier for the source document
             source_format: Format of the source document (docx, pdf, etc.)
         """
-        output = _Output(document_id, source_format, self.chunk_size)
+        output = _Output(document_id, source_format, self.chunk_size, self.min_chunk_size)
         self._walk(elements, [], output)
-        return output.chunks
+        return output.chunks()
 
     def _room(self, headings: list[str]) -> int:
         """Characters left for content once the headings are in the chunk."""
@@ -237,7 +315,7 @@ class DocumentChunker:
                     and members[-1].text == following.group and not members[-1].group:
                 members.pop()  # the name of a group whose rows are all in the next chunk
             if len(members) > carried:
-                output.add(headings, start + joined(members), node_type, first_page,
+                output.add(headings, start + joined(members), node_type, first_page, lead_in,
                            has_overlap=carried > 0, overlap_elements=carried)
 
         for element in elements:
@@ -246,7 +324,7 @@ class DocumentChunker:
                 current, carried = [], 0
                 above = element.group + "\n" if element.group else ""
                 for index, piece in enumerate(element.pieces):
-                    output.add(headings, start + above + piece, node_type, element.page,
+                    output.add(headings, start + above + piece, node_type, element.page, lead_in,
                                has_overlap=False, overlap_elements=0,
                                is_split=True, split_index=index, split_total=len(element.pieces))
                 continue
@@ -367,12 +445,16 @@ class DocumentChunker:
             lead_in = f"{lead_in}\n{title}" if lead_in else title
         room = self._elements_room(headings, lead_in)
 
-        if any(header) and (not rows or max(map(len, header)) > room // 2):
+        text = "Table Header: " + " | ".join(header)
+        if any(header) and rows and all(map(is_group, rows)) and len(text) < room // 2:
+            # "No results" across all columns: no row says what they are.
+            lead_in = f"{lead_in}\n{text}" if lead_in else text
+            room = self._elements_room(headings, lead_in)
+        elif any(header) and (not rows or max(map(len, header)) > room // 2):
             # Nothing but names, or names so long that rows show them shortened.
-            text = "Table Header: " + " | ".join(header)
             pieces = self._split_row([("", cell) for cell in header], room) if len(text) > room else [text]
             for piece in pieces:
-                output.add(headings, (lead_in + "\n" if lead_in else "") + piece, "table_header_only", node.get('page'))
+                output.add(headings, (lead_in + "\n" if lead_in else "") + piece, "table_header_only", node.get('page'), lead_in)
         if not rows:
             return
 
@@ -412,7 +494,10 @@ class DocumentChunker:
                 cells[0] = ([], cells[0][1])  # "Total" across the first columns names the row
             else:
                 cells[-1][0].append(name)  # one value for several columns
-        labels = (" / ".join(dict.fromkeys(filter(None, names))) for names, _ in cells)
+        # One value for most of the table is a subtitle beside the number of its
+        # group, and not a value of each column.
+        labels = ("" if len(names) > max(3, len(row) / 2) else " / ".join(dict.fromkeys(filter(None, names)))
+                  for names, _ in cells)
         return [(f"{label}: " if label else "", cell) for label, (_, cell) in zip(labels, cells)]
 
     @staticmethod

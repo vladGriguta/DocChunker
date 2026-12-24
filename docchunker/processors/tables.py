@@ -33,7 +33,7 @@ def repeat_below(text: str) -> str:
 MAX_COLUMN_NAME = 60
 
 _KINDS = (
-    ("year", re.compile(r"(19|20)\d\d")),
+    ("year", re.compile(r"(19|20)\d\d(\s?[-–/]\s?((19|20)?\d\d))?")),
     ("date", re.compile(r"\d{1,4}[./-]\d{1,2}[./-]\d{1,4}")),
     ("range", re.compile(r"[\d.,]+\s?[-–]\s?[\d.,]+\s?%?")),
     ("number", re.compile(r"[-+]?\s?[€$£]?\s?\d[\d\s.,]*\s?(%|€|\$|£|lei|ron|eur|euro|usd|gbp|kg|m2|mp)?", re.IGNORECASE)),
@@ -48,17 +48,31 @@ def _kind(cell: str) -> str:
     return next((name for name, pattern in _KINDS if pattern.fullmatch(text)), "text" if text else "")
 
 
+def is_value(cell: str) -> bool:
+    """A number, a date or a mark for a missing one, and not a name."""
+    return _kind(cell) not in ("", "text", "text with amount") or cell.strip() in ("-", "–", "—", "*", ":", "..", "...", "n/a", "na")
+
+
+def _is_long(rows: list[list[str]], index: int) -> bool:
+    """Whether a row holds texts too long for column names. Above columns of
+    numbers or of "Yes" and "No" they may be longer."""
+    longest = max(len(cell) for cell in rows[index])
+    if longest <= MAX_COLUMN_NAME:
+        return False
+    below = [is_value(cell) or len(cell) < 15 for row in rows[index + 1:] for cell in row if cell]
+    return longest > 2 * MAX_COLUMN_NAME or len(rows) < index + 3 or sum(below) < 0.8 * len(below)
+
+
 def _has_column_names(rows: list[list[str]]) -> bool:
     """False when the first row is content: long texts, or the same kinds of
     values as the row below it ("1 | Pump | 90 lei")."""
     first = rows[0]
-    if any(len(cell) > MAX_COLUMN_NAME for cell in first):
+    if _is_long(rows, 0):
         return False
-    if len(rows) > 1:
-        kinds = [_kind(cell) for cell in first]
-        if any(kind not in ("", "text") for kind in kinds) and kinds == [_kind(cell) for cell in rows[1]]:
-            return False
-    return True
+    if len(rows) == 1:
+        return not any(is_value(cell) for cell in first)
+    kinds = [_kind(cell) for cell in first]
+    return all(kind in ("", "text") for kind in kinds) or kinds != [_kind(cell) for cell in rows[1]]
 
 
 def _names_go_on(rows: list[list[str]], index: int) -> bool:
@@ -72,18 +86,29 @@ def _names_go_on(rows: list[list[str]], index: int) -> bool:
     names, below = rows[index], rows[index + 1]
     merged = [isinstance(cell, MergedCell) for cell in names]
     under = [i for i, (own, following) in enumerate(zip(merged, [*merged[1:], False])) if own or following]
-    if not under or all(isinstance(cell, MergedCell) for cell in below[1:]):
+    if all(isinstance(cell, MergedCell) for cell in below[1:]) \
+            or any(re.match(r"[^:(]+:\s*\S", cell) for cell in names + below):
+        return False  # one text across the table, or "Temperature: 22.4", a name with its value
+    records = rows[index + 2:]
+    while not below[0] and records and not records[0][0] and not any(map(is_value, records[0])):
+        records = records[1:]  # one more row of names
+    grouped = any(names[i] for i in under)
+    if len(records) > 1 and (grouped or not below[0]) and not _is_long(rows, index + 1) \
+            and all(_kind(cell) in ("", "text", "year", "range") for cell in below) and sum(map(bool, below)) > len(below) / 3:
+        cells = [cell for row in records for cell in row[1:] if cell]
+        if sum(map(is_value, cells)) > 0.8 * len(cells):
+            return True  # only names, and below them only values
+        if grouped and not names[0] and not below[0] and all(row[0] for row in records):
+            return True  # the names of the rows start further down
+    if not grouped:
         return False
-    if any(re.search(r":\s*\S", cell) for cell in names + below):
-        return False  # "Temperature: 22.4" is a name with its value
-    if any(_kind(below[i]) not in ("text", "year") or len(below[i]) > MAX_COLUMN_NAME for i in under):
+    if any(_kind(below[i]) not in ("text", "year") for i in under) or _is_long(rows, index + 1):
         return False
     beside = [i for i in range(len(names)) if i not in under]
     if any(names[i] and below[i] and names[i] != below[i] for i in beside):
         return False
     if any(names[i] and names[i] == below[i] for i in beside):
         return True
-    records = rows[index + 2:]
     return any(sum(_kind(row[i]) not in ("", "text", "year") for row in records) > len(records) / 2 for i in under)
 
 
@@ -107,6 +132,7 @@ def _name_groups(rows: list[list[str]]) -> None:
             or len(names) > len(records) / 2 or any(not all(row[1:]) for row in records) \
             or any(isinstance(cell, MergedCell) for row in records for cell in row) \
             or any(_kind(name) == "number" or len(name) > MAX_COLUMN_NAME for name in names):
+        _name_like_rows(rows)
         return
     name = ""
     for row in records:
@@ -114,6 +140,31 @@ def _name_groups(rows: list[list[str]]) -> None:
             name = row[0]
         else:
             row[0] = f"({name})"
+
+
+def _name_like_rows(rows: list[list[str]]) -> None:
+    """The same for single rows that hold the same kinds of values, in the same
+    columns, as the last row with a name: "Clothing | North | 134", " | South | 98"."""
+    named: list[str] = []
+    kinds: list[str] = []
+    for row in rows:
+        here = [_kind(cell) for cell in row[1:]]
+        if row[0] or is_group(row):
+            named, kinds = row, here
+        elif named and named[0] and here == kinds and here[:1] == ["text"] and sum(map(bool, here)) > 2 \
+                and _kind(named[0]) != "number" and len(named[0]) <= MAX_COLUMN_NAME and row[1] != named[1]:
+            row[0] = f"({named[0]})"
+
+
+def without_empty_columns(rows: list[list[str]]) -> list[list[str]]:
+    """Leaves out the columns that hold no text of their own in any row. Lines
+    drawn twice, or a gap between two columns, look like such a column."""
+    kept = [any(cell and not isinstance(cell, MergedCell) for cell in column) for column in zip(*rows)]
+    if all(kept) or sum(kept) < 2:
+        return rows
+    for row in rows:
+        row[:] = [cell for cell, keep in zip(row, kept) if keep]
+    return rows
 
 
 def table_element(rows: list[list[str]], level: int, header_rows: int = 0,
@@ -136,8 +187,8 @@ def table_element(rows: list[list[str]], level: int, header_rows: int = 0,
         header_rows -= 1
 
     names = max(header_rows, 1)
-    if not form and columns > 2 and header_rows < 2 and not any(len(cell) > MAX_COLUMN_NAME for cell in rows[0]):
-        while names < 3 and names + 1 < len(rows) and _names_go_on(rows, names - 1):
+    if not form and columns > 2 and header_rows < 2 and not _is_long(rows, 0):
+        while names < 4 and names + 1 < len(rows) and _names_go_on(rows, names - 1):
             names += 1
         if names > 1:
             header_rows = names

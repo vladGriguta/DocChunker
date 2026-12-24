@@ -1,0 +1,284 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Count 6 /Kids [6 0 R 8 0 R 10 0 R 12 0 R 14 0 R 16 0 R] >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>
+endobj
+5 0 obj
+<< /Length 1156 >>
+stream
+BT /F1 9 Tf 1 0 0 1 60 782 Tm (Harvest by district) Tj ET
+60 762 m 60 542 l S
+180 762 m 180 542 l S
+260 762 m 260 542 l S
+340 762 m 340 542 l S
+420 762 m 420 542 l S
+60 762 m 420 762 l S
+60 642 m 420 642 l S
+60 542 m 420 542 l S
+BT /F1 9 Tf 1 0 0 1 70 652 Tm (District) Tj ET
+BT /F1 9 Tf 0 1 -1 0 220 652 Tm (Population \(thousands\)) Tj ET
+BT /F1 9 Tf 0 1 -1 0 300 652 Tm (Rice \(tonnes\)) Tj ET
+BT /F1 9 Tf 0 1 -1 0 380 652 Tm (Surplus \(tonnes\)) Tj ET
+BT /F1 9 Tf 1 0 0 1 70 622 Tm (Northvale) Tj ET
+BT /F1 9 Tf 1 0 0 1 190 622 Tm (23) Tj ET
+BT /F1 9 Tf 1 0 0 1 270 622 Tm (278) Tj ET
+BT /F1 9 Tf 1 0 0 1 350 622 Tm (17) Tj ET
+BT /F1 9 Tf 1 0 0 1 70 602 Tm (Eastmoor) Tj ET
+BT /F1 9 Tf 1 0 0 1 190 602 Tm (15) Tj ET
+BT /F1 9 Tf 1 0 0 1 270 602 Tm (350) Tj ET
+BT /F1 9 Tf 1 0 0 1 350 602 Tm (130) Tj ET
+BT /F1 9 Tf 1 0 0 1 70 582 Tm (Southport) Tj ET
+BT /F1 9 Tf 1 0 0 1 190 582 Tm (17) Tj ET
+BT /F1 9 Tf 1 0 0 1 270 582 Tm (623) Tj ET
+BT /F1 9 Tf 1 0 0 1 350 582 Tm (-10) Tj ET
+BT /F1 9 Tf 1 0 0 1 70 562 Tm (Westbrook) Tj ET
+BT /F1 9 Tf 1 0 0 1 190 562 Tm (6) Tj ET
+BT /F1 9 Tf 1 0 0 1 270 562 Tm (448) Tj ET
+BT /F1 9 Tf 1 0 0 1 350 562 Tm (463) Tj ET
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 5 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> >>
+endobj
+7 0 obj
+<< /Length 1663 >>
+stream
+BT /F1 9 Tf 1 0 0 1 60 782 Tm (Samples by country) Tj ET
+60 762 m 60 742 l S
+160 762 m 160 742 l S
+280 762 m 280 742 l S
+400 762 m 400 742 l S
+60 762 m 400 762 l S
+60 742 m 400 742 l S
+60 742 m 60 722 l S
+160 742 m 160 722 l S
+220 742 m 220 722 l S
+280 742 m 280 722 l S
+340 742 m 340 722 l S
+400 742 m 400 722 l S
+60 742 m 400 742 l S
+60 722 m 400 722 l S
+60 762 m 60 642 l S
+400 762 m 400 642 l S
+BT /F1 9 Tf 1 0 0 1 65 748 Tm (Country) Tj ET
+BT /F1 9 Tf 1 0 0 1 200 748 Tm (2023) Tj ET
+BT /F1 9 Tf 1 0 0 1 320 748 Tm (2024) Tj ET
+BT /F1 9 Tf 1 0 0 1 165 728 Tm (Tests) Tj ET
+BT /F1 9 Tf 1 0 0 1 225 728 Tm (Positive) Tj ET
+BT /F1 9 Tf 1 0 0 1 285 728 Tm (Tests) Tj ET
+BT /F1 9 Tf 1 0 0 1 345 728 Tm (Positive) Tj ET
+BT /F1 9 Tf 1 0 0 1 65 708 Tm (Austria) Tj ET
+BT /F1 9 Tf 1 0 0 1 165 708 Tm (109) Tj ET
+BT /F1 9 Tf 1 0 0 1 225 708 Tm (0.9) Tj ET
+BT /F1 9 Tf 1 0 0 1 285 708 Tm (93) Tj ET
+BT /F1 9 Tf 1 0 0 1 345 708 Tm (1.1) Tj ET
+60 702 m 400 702 l S
+BT /F1 9 Tf 1 0 0 1 65 688 Tm (Germany) Tj ET
+BT /F1 9 Tf 1 0 0 1 165 688 Tm (123) Tj ET
+BT /F1 9 Tf 1 0 0 1 225 688 Tm (0.8) Tj ET
+BT /F1 9 Tf 1 0 0 1 285 688 Tm (290) Tj ET
+BT /F1 9 Tf 1 0 0 1 345 688 Tm (0.7) Tj ET
+60 682 m 400 682 l S
+BT /F1 9 Tf 1 0 0 1 65 668 Tm (Spain) Tj ET
+BT /F1 9 Tf 1 0 0 1 165 668 Tm (36) Tj ET
+BT /F1 9 Tf 1 0 0 1 225 668 Tm (0) Tj ET
+BT /F1 9 Tf 1 0 0 1 285 668 Tm (40) Tj ET
+BT /F1 9 Tf 1 0 0 1 345 668 Tm (0) Tj ET
+60 662 m 400 662 l S
+BT /F1 9 Tf 1 0 0 1 65 648 Tm (Total) Tj ET
+BT /F1 9 Tf 1 0 0 1 165 648 Tm (268) Tj ET
+BT /F1 9 Tf 1 0 0 1 225 648 Tm (0.8) Tj ET
+BT /F1 9 Tf 1 0 0 1 285 648 Tm (423) Tj ET
+BT /F1 9 Tf 1 0 0 1 345 648 Tm (0.7) Tj ET
+60 642 m 400 642 l S
+endstream
+endobj
+8 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 7 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> >>
+endobj
+9 0 obj
+<< /Length 1117 >>
+stream
+BT /F1 9 Tf 1 0 0 1 60 782 Tm (Growth in percent) Tj ET
+140 762 m 140 662 l S
+220 762 m 220 662 l S
+300 762 m 300 662 l S
+60 762 m 380 762 l S
+60 742 m 380 742 l S
+60 722 m 380 722 l S
+60 702 m 380 702 l S
+60 682 m 380 682 l S
+60 662 m 380 662 l S
+BT /F1 9 Tf 1 0 0 1 65 748 Tm (Year) Tj ET
+BT /F1 9 Tf 1 0 0 1 145 748 Tm (Finland) Tj ET
+BT /F1 9 Tf 1 0 0 1 225 748 Tm (Sweden) Tj ET
+BT /F1 9 Tf 1 0 0 1 305 748 Tm (Norway) Tj ET
+BT /F1 9 Tf 1 0 0 1 65 728 Tm (1996) Tj ET
+BT /F1 9 Tf 1 0 0 1 145 728 Tm (3.7) Tj ET
+BT /F1 9 Tf 1 0 0 1 225 728 Tm (1.6) Tj ET
+BT /F1 9 Tf 1 0 0 1 305 728 Tm (5.1) Tj ET
+BT /F1 9 Tf 1 0 0 1 65 708 Tm (2000) Tj ET
+BT /F1 9 Tf 1 0 0 1 145 708 Tm (5.0) Tj ET
+BT /F1 9 Tf 1 0 0 1 225 708 Tm (4.5) Tj ET
+BT /F1 9 Tf 1 0 0 1 305 708 Tm (3.2) Tj ET
+BT /F1 9 Tf 1 0 0 1 65 688 Tm (2005) Tj ET
+BT /F1 9 Tf 1 0 0 1 145 688 Tm (2.9) Tj ET
+BT /F1 9 Tf 1 0 0 1 225 688 Tm (3.3) Tj ET
+BT /F1 9 Tf 1 0 0 1 305 688 Tm (2.7) Tj ET
+BT /F1 9 Tf 1 0 0 1 65 668 Tm (2010) Tj ET
+BT /F1 9 Tf 1 0 0 1 145 668 Tm (3.4) Tj ET
+BT /F1 9 Tf 1 0 0 1 225 668 Tm (6.6) Tj ET
+BT /F1 9 Tf 1 0 0 1 305 668 Tm (0.6) Tj ET
+endstream
+endobj
+10 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 9 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> >>
+endobj
+11 0 obj
+<< /Length 1444 >>
+stream
+BT /F1 9 Tf 1 0 0 1 60 782 Tm (Votes by town) Tj ET
+140 762 m 140 662 l S
+220 762 m 220 662 l S
+300 762 m 300 662 l S
+380 762 m 380 662 l S
+140 762 m 380 762 l S
+140 742 m 380 742 l S
+140 722 m 380 722 l S
+140 702 m 380 702 l S
+140 682 m 380 682 l S
+140 662 m 380 662 l S
+140 652 m 140 632 l S
+220 652 m 220 632 l S
+300 652 m 300 632 l S
+380 652 m 380 632 l S
+140 652 m 380 652 l S
+140 632 m 380 632 l S
+BT /F1 9 Tf 1 0 0 1 60 748 Tm () Tj ET
+BT /F1 9 Tf 1 0 0 1 142 748 Tm (Voters) Tj ET
+BT /F1 9 Tf 1 0 0 1 224 748 Tm (Yes) Tj ET
+BT /F1 9 Tf 1 0 0 1 306 748 Tm (No) Tj ET
+BT /F1 9 Tf 1 0 0 1 60 728 Tm (Alcott) Tj ET
+BT /F1 9 Tf 1 0 0 1 142 728 Tm (963) Tj ET
+BT /F1 9 Tf 1 0 0 1 224 728 Tm (439) Tj ET
+BT /F1 9 Tf 1 0 0 1 306 728 Tm (55) Tj ET
+BT /F1 9 Tf 1 0 0 1 60 708 Tm (Brierley) Tj ET
+BT /F1 9 Tf 1 0 0 1 142 708 Tm (923) Tj ET
+BT /F1 9 Tf 1 0 0 1 224 708 Tm (393) Tj ET
+BT /F1 9 Tf 1 0 0 1 306 708 Tm (40) Tj ET
+BT /F1 9 Tf 1 0 0 1 60 688 Tm (Carrow) Tj ET
+BT /F1 9 Tf 1 0 0 1 142 688 Tm (1026) Tj ET
+BT /F1 9 Tf 1 0 0 1 224 688 Tm (349) Tj ET
+BT /F1 9 Tf 1 0 0 1 306 688 Tm (30) Tj ET
+BT /F1 9 Tf 1 0 0 1 60 668 Tm (Denby) Tj ET
+BT /F1 9 Tf 1 0 0 1 142 668 Tm (1212) Tj ET
+BT /F1 9 Tf 1 0 0 1 224 668 Tm (423) Tj ET
+BT /F1 9 Tf 1 0 0 1 306 668 Tm (56) Tj ET
+BT /F1 9 Tf 1 0 0 1 60 638 Tm (Totals) Tj ET
+BT /F1 9 Tf 1 0 0 1 142 638 Tm (4124) Tj ET
+BT /F1 9 Tf 1 0 0 1 224 638 Tm (1604) Tj ET
+BT /F1 9 Tf 1 0 0 1 306 638 Tm (181) Tj ET
+endstream
+endobj
+12 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 11 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> >>
+endobj
+13 0 obj
+<< /Length 790 >>
+stream
+BT /F1 9 Tf 0 1 -1 0 60 62 Tm (Coverage by state) Tj ET
+BT /F1 9 Tf 0 1 -1 0 100 67 Tm (State) Tj ET
+BT /F1 9 Tf 0 1 -1 0 100 217 Tm (Men) Tj ET
+BT /F1 9 Tf 0 1 -1 0 100 367 Tm (Women) Tj ET
+BT /F1 9 Tf 0 1 -1 0 120 67 Tm (Kerala) Tj ET
+BT /F1 9 Tf 0 1 -1 0 120 217 Tm (2161) Tj ET
+BT /F1 9 Tf 0 1 -1 0 120 367 Tm (3195) Tj ET
+BT /F1 9 Tf 0 1 -1 0 140 67 Tm (Tamil Nadu) Tj ET
+BT /F1 9 Tf 0 1 -1 0 140 217 Tm (2134) Tj ET
+BT /F1 9 Tf 0 1 -1 0 140 367 Tm (2858) Tj ET
+BT /F1 9 Tf 0 1 -1 0 160 67 Tm (Karnataka) Tj ET
+BT /F1 9 Tf 0 1 -1 0 160 217 Tm (2467) Tj ET
+BT /F1 9 Tf 0 1 -1 0 160 367 Tm (2894) Tj ET
+86 62 m 86 512 l S
+106 62 m 106 512 l S
+126 62 m 126 512 l S
+146 62 m 146 512 l S
+166 62 m 166 512 l S
+86 62 m 166 62 l S
+86 212 m 166 212 l S
+86 362 m 166 362 l S
+86 512 m 166 512 l S
+endstream
+endobj
+14 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 13 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> >>
+endobj
+15 0 obj
+<< /Length 1298 >>
+stream
+BT /F1 9 Tf 1 0 0 1 60 782 Tm (Sales by region) Tj ET
+BT /F1 9 Tf 1 0 0 1 60 742 Tm (Department) Tj ET
+BT /F1 9 Tf 1 0 0 1 170 742 Tm (Region) Tj ET
+BT /F1 9 Tf 1 0 0 1 280 742 Tm (First half) Tj ET
+BT /F1 9 Tf 1 0 0 1 390 742 Tm (Second half) Tj ET
+BT /F1 9 Tf 1 0 0 1 60 702 Tm (Electronics) Tj ET
+BT /F1 9 Tf 1 0 0 1 170 702 Tm (All) Tj ET
+BT /F1 9 Tf 1 0 0 1 280 702 Tm (523) Tj ET
+BT /F1 9 Tf 1 0 0 1 390 702 Tm (701) Tj ET
+BT /F1 9 Tf 1 0 0 1 60 662 Tm (Furniture) Tj ET
+BT /F1 9 Tf 1 0 0 1 170 662 Tm (All) Tj ET
+BT /F1 9 Tf 1 0 0 1 280 662 Tm (393) Tj ET
+BT /F1 9 Tf 1 0 0 1 390 662 Tm (413) Tj ET
+BT /F1 9 Tf 1 0 0 1 60 622 Tm (Clothing) Tj ET
+BT /F1 9 Tf 1 0 0 1 170 622 Tm (North) Tj ET
+BT /F1 9 Tf 1 0 0 1 280 622 Tm (134) Tj ET
+BT /F1 9 Tf 1 0 0 1 390 622 Tm (343) Tj ET
+BT /F1 9 Tf 1 0 0 1 60 582 Tm () Tj ET
+BT /F1 9 Tf 1 0 0 1 170 582 Tm (South) Tj ET
+BT /F1 9 Tf 1 0 0 1 280 582 Tm (98) Tj ET
+BT /F1 9 Tf 1 0 0 1 390 582 Tm (255) Tj ET
+BT /F1 9 Tf 1 0 0 1 60 542 Tm () Tj ET
+BT /F1 9 Tf 1 0 0 1 170 542 Tm (East) Tj ET
+BT /F1 9 Tf 1 0 0 1 280 542 Tm (76) Tj ET
+BT /F1 9 Tf 1 0 0 1 390 542 Tm (193) Tj ET
+BT /F1 9 Tf 1 0 0 1 60 502 Tm (Appliances) Tj ET
+BT /F1 9 Tf 1 0 0 1 170 502 Tm (All) Tj ET
+BT /F1 9 Tf 1 0 0 1 280 502 Tm (424) Tj ET
+BT /F1 9 Tf 1 0 0 1 390 502 Tm (539) Tj ET
+endstream
+endobj
+16 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 15 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> >>
+endobj
+xref
+0 17
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000149 00000 n 
+0000000219 00000 n 
+0000000294 00000 n 
+0000001502 00000 n 
+0000001638 00000 n 
+0000003353 00000 n 
+0000003489 00000 n 
+0000004658 00000 n 
+0000004795 00000 n 
+0000006292 00000 n 
+0000006430 00000 n 
+0000007272 00000 n 
+0000007410 00000 n 
+0000008761 00000 n 
+trailer
+<< /Size 17 /Root 1 0 R >>
+startxref
+8899
+%%EOF

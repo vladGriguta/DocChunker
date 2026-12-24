@@ -145,3 +145,30 @@ def extract_keywords(text: str, max_keywords: int = 10) -> list[str]:
         List of keywords
     """
     raise NotImplementedError("Keyword extraction is not implemented yet.")
+
+
+#: Letters of Hebrew, Arabic and the other scripts written from right to left.
+_RIGHT_TO_LEFT = "\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff"
+_LTR = "0-9A-Za-z\u00c0-\u024f"
+_RTL_LETTER = re.compile(f"[{_RIGHT_TO_LEFT}]")
+_LTR_LETTER = re.compile("[A-Za-z\u00c0-\u024f]")
+_RTL_RUN = re.compile(f"[{_RIGHT_TO_LEFT}](?:[^{_LTR}]*[{_RIGHT_TO_LEFT}])?")
+_LTR_WORD = f"[{_LTR}](?:[^\\s{_RIGHT_TO_LEFT}]*[{_LTR}])?[%€$+-]?"
+_LTR_RUN = re.compile(f"{_LTR_WORD}(?:\\s(?={_LTR_WORD.replace('0-9', '', 1)}){_LTR_WORD})*")
+_MIRRORED = str.maketrans("()[]", ")(][")
+
+
+def reading_order(line: str) -> str:
+    """A line of a page, taken from left to right, in the order it is read.
+
+    On paper Hebrew and Arabic run from right to left, with the numbers and the
+    Latin words among them from left to right.
+    """
+    if not _RTL_LETTER.search(line):
+        return line
+    if len(_LTR_LETTER.findall(line)) > len(_RTL_LETTER.findall(line)):
+        return _RTL_RUN.sub(lambda run: reading_order(run.group()) if run.group() != line else line[::-1], line)
+    turned = _LTR_RUN.sub(lambda run: run.group()[::-1], line[::-1])
+    # Brackets come as they look on the page, or already as they are read.
+    first = re.search(r"[()]", turned)
+    return turned.translate(_MIRRORED) if first and first.group() == ")" else turned
