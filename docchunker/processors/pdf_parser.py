@@ -19,9 +19,11 @@ from pdfplumber.utils import extract_text, extract_words
 
 from docchunker.processors.hierarchy import build_hierarchy
 from docchunker.processors.pdf_layout import (
+    backgrounds,
     Line,
     Paragraph,
     body_size,
+    cards,
     goes_on,
     is_running_text,
     join_in_cell,
@@ -34,6 +36,7 @@ from docchunker.processors.pdf_layout import (
     reading_direction,
     reading_regions,
     region_lines,
+    rest_of_row,
     row_names,
     ruled_tables,
     same_paragraph,
@@ -157,6 +160,10 @@ class PdfParser:
                    margins: list[float]) -> dict[str, Any]:
         try:
             page = self._turned(page)
+            fills = backgrounds(page.rects, page.lines)
+            if fills:
+                page = page.filter(lambda item: item["object_type"] != "rect" or (
+                    item["x0"], item["top"], item["x1"], item["bottom"]) not in fills)
             chars, images, drawn_tables = page.chars, page.images, page.find_tables()
             sides = missing_sides(drawn_tables, page.edges)
             if sides:
@@ -214,6 +221,13 @@ class PdfParser:
         """
         tables: list[dict[str, Any]] = []
         used: set[int] = set()
+        forms = cards(words, strokes)
+        if forms is not None:
+            x0, top, x1, bottom = forms["bbox"]
+            drawn = [t for t in drawn if t.bbox[0] > x1 or t.bbox[2] < x0 or t.bbox[1] > bottom or t.bbox[3] < top]
+            used.update(id(word) for word in forms.pop("words"))
+            tables.append({**forms, "rows": [TableRow(row, number) for row in forms["rows"]], "cards": True})
+            words = [word for word in words if id(word) not in used]
         drawn, ruled = self._ruled_tables(number, drawn, words, strokes)
         for table in ruled:
             used.update(id(word) for word in table.pop("words"))
@@ -490,12 +504,18 @@ class PdfParser:
         every other row would be described with the wrong labels.
         """
         above = next((item for item in reversed(items) if isinstance(item, dict) or item.lines), None)
-        rest = None  # of a cell that the page break cut
-        first = page_items[0]
-        if len(page_items) > 1 and isinstance(first, Paragraph) and isinstance(above, dict) \
-                and "starts" in above and all(abs(line.x0 - first.x0) < 2 for line in first.lines):
-            rest = next((i for i, start in enumerate(above["starts"]) if i and abs(start - first.x0) < 2), None)
-        below = page_items[0 if rest is None else 1]
+        rest = None  # of the row that the page break cut
+        between = next((i for i, item in enumerate(page_items) if isinstance(item, dict)), len(page_items))
+        if isinstance(above, dict) and "starts" in above and between:
+            texts = [item for item in page_items[:between] if isinstance(item, Paragraph)]
+            rest = rest_of_row([line for item in texts for line in item.lines], above["starts"])
+            if rest is not None and between == len(page_items) and sum(map(bool, rest)) > 1:
+                PdfParser._complete_row(above, rest)  # the table ends with this row
+                page_items.clear()
+                return
+        if rest is None and between or between == len(page_items):
+            return
+        below = page_items[between]
         if not isinstance(above, dict) or not isinstance(below, dict):
             return
         if above["columns"] != below["columns"] or ("starts" in above) != ("starts" in below):
@@ -506,22 +526,27 @@ class PdfParser:
             same_place = all(abs(above["bbox"][i] - below["bbox"][i]) < 5 for i in (0, 2))
         if not same_place:
             return
-        if rest is not None and isinstance(first, Paragraph):
-            cut = above["rows"][-1]
-            whole = [join_lines(cell, first.text) if i == rest else cell for i, cell in enumerate(cut)]
-            above["rows"][-1] = TableRow(whole, cut.page)
-            page_items.pop(0)
+        if rest is not None:
+            PdfParser._complete_row(above, rest)
+            del page_items[:between]
         rows = below["rows"]
         if rows and rows[0] == above["rows"][0]:
             rows = rows[1:]  # the header, repeated on the new page
         elif rows and not rows[0][0]:
             # A row cut by the page break: only the unfinished cells go on.
             cut = above["rows"][-1]
-            if all(not cell or cell[:1].islower() for cell in rows[0]):
+            others = [*above["rows"], *rows[1:]]
+            named = "starts" in above and len(others) > 3 and all(row[0] for row in others)
+            if named or all(not cell or cell[:1].islower() for cell in rows[0]):
                 above["rows"][-1] = TableRow([f"{a} {b}".strip() for a, b in zip(cut, rows[0])], cut.page)
                 rows = rows[1:]
         above["rows"] = above["rows"] + rows
         page_items.pop(0)
+
+    @staticmethod
+    def _complete_row(table: dict[str, Any], rest: list[str]) -> None:
+        cut = table["rows"][-1]
+        table["rows"][-1] = TableRow([join_lines(a, b) if a and b else a or b for a, b in zip(cut, rest)], cut.page)
 
     def _drop_repeated_lines(self, pages: list[dict[str, Any]]) -> None:
         """Remove running headers and footers.
@@ -545,25 +570,31 @@ class PdfParser:
             counts.update(key for key in keys if key is not None)
 
         needed = 2 if len(pages) == 2 else 3
-        met: set[str] = set()
+        met: dict[str, list[str]] = {}  # and the numbers in it the last time
         for page in pages:
-            here: set[str] = set()
+            here: dict[str, list[str]] = {}
             contents = sum(1 for region in page["lines"] for line in region
                            if _CONTENTS_LINE.search(line.text)) >= 3
             for region in page["lines"]:
                 for line in list(region):
                     key = place(line, page["height"])
+                    numbers = re.findall(r"\S*\d\S*", line.text)
                     if key is not None:
-                        here.add(key[0])
+                        here.setdefault(key[0], numbers)
+                        # In a header the page number changes, and maybe a date or a
+                        # total. Where more does, it is content that looks alike.
+                        changed = sum(a != b for a, b in zip(numbers, met.get(key[0], numbers)))
+                        if changed > 3 or 1 < changed == len(line.text.split()):
+                            continue
                     if key is not None and seen(counts, key) >= needed:
                         if key[0] not in met and not PAGE_NUMBER.match(line.text):
-                            met.add(key[0])
+                            met[key[0]] = numbers
                             line.repeated = "header" if line.top < page["height"] / 2 else "footer"
                             continue
                         region.remove(line)
                     elif contents and _CONTENTS_LINE.search(line.text):
                         region.remove(line)
-            met |= here
+            met = {**met, **here}
             page["lines"] = [region for region in page["lines"] if region]
 
     # ------------------------------------------------------------------
@@ -578,12 +609,17 @@ class PdfParser:
         elements: list[dict[str, Any]] = []
         level = 0
         for item in items:
-            if isinstance(item, dict):
+            if isinstance(item, dict) and item.get("cards"):
+                elements.append({"type": "table", "level": level, "num_rows": len(item["rows"]), "title": "",
+                                 "num_cols": item["columns"], "header": [], "data_rows": item["rows"],
+                                 "page": item["rows"][0].page})
+            elif isinstance(item, dict):
                 elements.append({
                     **table_element(without_empty_columns(item["rows"]), level, item.get("header_rows", 0),
                                     item.get("form", False)),
                     "page": item["rows"][0].page,
                 })
+            if isinstance(item, dict):
                 continue
             page = {"page": item.lines[0].page + 1} if item.lines else {}
             if item.lines and self._is_heading(item):

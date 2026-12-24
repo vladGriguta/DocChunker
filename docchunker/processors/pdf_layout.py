@@ -40,6 +40,8 @@ class Line:
     bold: bool
     first_word_width: float
     page: int = 0
+    #: Where each word starts, with the word, to sort them into table columns.
+    places: list[tuple[float, str]] = field(default_factory=list, repr=False)
     column_left: float = 0.0
     column_right: float = 0.0
     starts_bold: bool = False
@@ -377,6 +379,7 @@ def _make_line(row: list[dict[str, Any]], page: int) -> Line:
         ends_bold=bool(chars and _BOLD_FONT.search(chars[-1]["fontname"])),
         label_end=_label_end(row, size),
         first_word_width=row[0]["x1"] - row[0]["x0"],
+        places=[(word["x0"], word["text"]) for word in row],
         page=page,
     )
 
@@ -903,6 +906,100 @@ def open_tables(words: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return tables
 
 
+#: "Name :" or "House No:" in front of its value.
+_LABEL = re.compile(r"(?:^|\s{2}|(?<=\s))([^\W\d][^:|]{0,25}?)\s?:")
+
+
+def _form_lines(lines: list[Line]) -> list[str]:
+    """Texts of the lines, with a label on two close lines ("Father's / Name:")
+    put together."""
+    steps = sorted(b.top - a.top for a, b in zip(lines, lines[1:]))
+    usual = steps[len(steps) // 2] if steps else 0.0
+    texts: list[str] = []
+    for above, line in zip([None, *lines], lines):
+        if above is not None and ":" not in above.text and ":" in line.text and line.top - above.top < 0.75 * usual:
+            texts[-1] += " " + line.text
+        else:
+            texts.append(line.text)
+    return texts
+
+
+def cards(words: list[dict[str, Any]], rects: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Boxes of one size beside and below each other, each with the same form.
+
+    Voter lists, labels and staff lists look like this. Read as a table, one
+    row would mix the lines of all cards beside each other. What tells them
+    from the cells of a table is that the labels are repeated in every box.
+    """
+    sizes: dict[tuple[int, int], list[dict[str, Any]]] = {}
+    for rect in rects:
+        width, height = rect["x1"] - rect["x0"], rect["bottom"] - rect["top"]
+        if width > 80 and height > 30:
+            sizes.setdefault((round(width / 2), round(height / 2)), []).append(rect)
+    for boxes in sorted(sizes.values(), key=len, reverse=True):
+        places = {(round(b["top"] / 3), round(b["x0"] / 3)): b for b in boxes}
+        if len(places) < 4 or len({x for _, x in places}) < 2 or len({y for y, _ in places}) < 2:
+            continue
+        rows, members = [], []
+        labels: Counter[str] = Counter()
+        for _, box in sorted(places.items()):
+            inside = [w for w in words if box["x0"] <= (w["x0"] + w["x1"]) / 2 <= box["x1"]
+                      and box["top"] <= (w["top"] + w["bottom"]) / 2 <= box["bottom"]]
+            if inside:
+                lines = _form_lines(region_lines(inside, 0))
+                rows.append(lines)
+                members += inside
+                labels.update({label for line in lines for label in _LABEL.findall(line)})
+        shared = sum(count >= 0.8 * len(rows) for count in labels.values())
+        if len(rows) < 4 or shared < 2 or len({id(w) for w in members}) < len(members):
+            continue
+        return {"bbox": (min(b["x0"] for b in boxes), min(b["top"] for b in boxes),
+                         max(b["x1"] for b in boxes), max(b["bottom"] for b in boxes)),
+                "rows": rows, "columns": max(map(len, rows)), "words": members}
+    return None
+
+
+def rest_of_row(lines: list[Line], starts: list[float]) -> list[str] | None:
+    """The rest of a table row that a page break cut, by column.
+
+    None when the lines are something else: then they start in the first column,
+    or at places where no column starts.
+    """
+    cells = [""] * len(starts)
+    for line in sorted(lines, key=lambda line: (round(line.top), line.x0)):
+        parts: dict[int, list[str]] = {}
+        for x, text in line.places:
+            column = max((i for i, start in enumerate(starts) if start <= x + 3), default=0)
+            if column == 0 or column not in parts and x > starts[column] + 3:
+                return None
+            parts.setdefault(column, []).append(text)
+        for column, words in parts.items():
+            text = reading_order(" ".join(words))
+            cells[column] = join_lines(cells[column], text) if cells[column] else text
+    return cells
+
+
+def backgrounds(rects: list[dict[str, Any]], lines: list[dict[str, Any]]) -> set[tuple[float, ...]]:
+    """The boxes that only colour the lines of text in a cell.
+
+    Word fills one box per line, a little inside the borders or the colour of the cell. Taken
+    for borders, such boxes make a row of each line and add narrow columns.
+    """
+    sides = [s for s in [*lines, *rects] if s["x1"] - s["x0"] < 2]
+    found: set[tuple[float, ...]] = set()
+    for box in rects:
+        if box.get("stroke") or not box.get("fill") or box["x1"] - box["x0"] < 10 or box["bottom"] - box["top"] < 5:
+            continue
+        middle = (box["top"] + box["bottom"]) / 2
+        beside = [s for s in sides if s["top"] <= middle <= s["bottom"]]
+        within = any(2 < box["x0"] - r["x0"] < 8 and 2 < r["x1"] - box["x1"] < 8 and r["top"] <= middle <= r["bottom"]
+                     and r.get("non_stroking_color") == box.get("non_stroking_color") for r in rects if r.get("fill"))
+        if within or any(2 < box["x0"] - s["x1"] < 8 for s in beside) \
+                and any(2 < s["x0"] - box["x1"] < 8 for s in beside):
+            found.add((box["x0"], box["top"], box["x1"], box["bottom"]))
+    return found
+
+
 def missing_sides(tables: list[Any], edges: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The outer vertical lines that tables were drawn without.
 
@@ -963,23 +1060,35 @@ def split_cell(words: list[dict[str, Any]], edges: list[float]) -> list[list[dic
     """The words of one drawn cell by column, when lines are missing in it.
 
     A file may draw the lines between columns only around the column names. The
-    cell below them then covers several columns and holds a value for each. In
-    a sentence that runs across the table some word crosses an edge, or the
-    gap at an edge is no wider than between any two words.
+    cell below them then covers several columns and holds a value for each. A
+    sentence that runs across the table goes over an edge without a gap. In a
+    cell with many lines, a few may be too long for their column.
     """
     parts: list[list[dict[str, Any]]] = [[] for _ in range(len(edges) + 1)]
-    for word in words:
-        if any(word["x0"] < edge - 1 and word["x1"] > edge + 1 for edge in edges):
-            return None
-        parts[sum(word["x0"] + word["x1"] > 2 * edge for edge in edges)].append(word)
-    if sum(map(bool, parts)) < max(3, len(parts) / 2):
-        return None
-    for row in _rows(words):
+    rows = _rows(words)
+    long = 0
+    for row in rows:
+        runs = [[row[0]]]
         for left, right in zip(row, row[1:]):
-            size = left["chars"][0]["size"]
-            if right["x0"] - left["x1"] < 0.6 * size and any(
-                    left["x0"] + left["x1"] < 2 * edge < right["x0"] + right["x1"] for edge in edges):
+            if right["x0"] - left["x1"] < 0.6 * left["chars"][0]["size"]:
+                runs[-1].append(right)
+            else:
+                runs.append([right])
+        for run in runs:
+            crossed = [edge for edge in edges if any(
+                w["x0"] < edge - 1 and w["x1"] > edge + 1 for w in run) or any(
+                a["x0"] + a["x1"] < 2 * edge < b["x0"] + b["x1"] for a, b in zip(run, run[1:]))]
+            if not crossed:
+                for word in run:
+                    parts[sum(word["x0"] + word["x1"] > 2 * edge for edge in edges)].append(word)
+                continue
+            start = sum(run[0]["x0"] > edge - 2 for edge in edges)
+            long += 1
+            if len(crossed) > 1 or not start or run[0]["x0"] > edges[start - 1] + run[0]["chars"][0]["size"]:
                 return None
+            parts[start] += run
+    if long > 0.2 * len(rows) or sum(map(bool, parts)) < (3 if len(rows) > 2 else max(3, len(parts) / 2)):
+        return None
     return parts
 
 
@@ -996,17 +1105,23 @@ def stacked_records(columns: list[list[dict[str, Any]]]) -> list[list[str]] | No
         for word in row:
             cells[place[id(word)]].append(word["text"])
         grid.append([reading_order(" ".join(cell)) for cell in cells])
-    if len(grid) < 3:
+    first = next((index for index, cell in enumerate(map(any, zip(*grid))) if cell), 0)
+    # A line with text in one later column only goes on with the row above.
+    full = [cells for cells in grid if cells[first] or sum(map(bool, cells)) > 1]
+    if len(full) < 3:
         return None
-    values = [index for index, column in enumerate(zip(*grid))
-              if sum(map(bool, column)) >= max(3, 0.6 * len(grid))
+    filled = [(index, column) for index, column in enumerate(zip(*full)) if any(column)]
+    values = [index for index, column in filled
+              if sum(map(bool, column)) >= max(3, 0.6 * len(full))
               and all(is_value(cell) for cell in column if cell)]
-    if len(values) < 2:
+    if len(values) < 2 and not (values and len(filled) > 2 and all(all(column) for _, column in filled)):
         return None
     records: list[list[str]] = []
     for cells_of_line in grid:
         text = next(filter(None, cells_of_line))
-        if records and text[0].islower() and not any(cells_of_line[index] for index in values):
+        # Names at the right of their values, as in Hebrew, may have a line of their own.
+        alone = first not in values and not cells_of_line[first] and sum(map(bool, cells_of_line)) == 1
+        if records and (alone or text[0].islower()) and not any(cells_of_line[index] for index in values):
             records[-1] = [f"{above} {below}".strip() for above, below in zip(records[-1], cells_of_line)]
         else:
             records.append(cells_of_line)
