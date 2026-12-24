@@ -77,6 +77,21 @@ This is keyword search over 240 paragraphs. Search with embeddings was not measu
 - The first row is marked as header in Word. Without the mark DocChunker kept 99.6% in Word, because it did not repeat the header of one table.
 - The PDF repeats the header on every page, which helps the splitters that do not know what a table is.
 
+## 5. A merged first column
+
+`merged_table.py` builds a price list where the region is written once, in a cell merged over its eight rows, and counts the prices that stand in one chunk with their region and column names, out of 32.
+
+| Chunk size | LangChain with docx2txt | DocChunker |
+|---|---|---|
+| 200 | 5 | 32 |
+| 400 | 13 | 32 |
+| 800 | 30 | 32 |
+| 1,000 | 32 | 32 |
+
+The whole table is about 1,000 characters long, which is why the difference disappears at that size.
+
+DocChunker 0.5.2 was run here, and it gives the same figures as 0.5.0 in sections 1 and 4.
+
 ## Repeat them
 
 The commands are at the top of each script. Each tool needs its own virtual environment, because their dependencies conflict.
