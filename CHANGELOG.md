@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.5.1] - 2026-12-24
 
+The chunks are the same as in 0.5.0.
+
 ### Fixed
 - Reading PDFs from several threads could crash Python with a segmentation fault: pages were
   given back to PDFium outside the lock that protects it. All calls are now inside it.
@@ -15,6 +17,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   lock around DocChunker yourself, stop doing so with this version, or the call never returns.
   Any other code of yours that uses `pypdfium2` in threads should hold
   `docchunker.processors.pdf_second_reader.PDFIUM_LOCK`.
+
+### Added
+- Documentation, guides and the benchmark at [docchunker.com/docs](https://docchunker.com/docs).
+- `benchmarks/tables.py`: 155 long Wikipedia tables in Word and PDF, and how many of their
+  cells can still be read after chunking. Chonkie and PDF files in `benchmarks/tools.py`.
+- `examples/word_numbering.py`: the numbers Word generates, with python-docx alone.
+
+### Changed
+- Description, keywords and links on PyPI. The links in the README work there too.
 
 ## [0.5.0] - 2026-12-24
 

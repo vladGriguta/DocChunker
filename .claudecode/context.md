@@ -1,6 +1,6 @@
 # DocChunker: context for coding assistants
 
-Chunks DOCX and PDF files for search and RAG. Version 0.5.0.
+Chunks DOCX and PDF files for search and RAG. Version 0.5.1.
 
 ## Rules that must not break
 
@@ -33,4 +33,4 @@ Chunks DOCX and PDF files for search and RAG. Version 0.5.0.
 - `pytest`. Word documents are built in memory, PDF fixtures come from LibreOffice (`data/unittests/generate_pdf_fixtures.py`).
 - `data/unittests/*.yaml` describe expected chunks for a DOCX and its PDF.
 - A new bug gets a test that fails first, built from the construct found in the real file.
-- `benchmarks/` compares with other tools. Repeat it before changing any number in the README.
+- `benchmarks/` compares with other tools. Repeat it before changing any number in the README. The same numbers are on docchunker.com/benchmark, whose pages live in the docchunker-studio repository (`frontend/content`).

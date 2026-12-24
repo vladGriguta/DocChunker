@@ -1,6 +1,6 @@
 # Benchmarks
 
-Run on 23 December 2026 with DocChunker 0.4.0 and 0.5.0, Docling 2.159.2, Unstructured 0.27.40, MarkItDown 0.1.10, langchain-text-splitters 1.2.0 with docx2txt 0.10, and LibreOffice 24.2 as the reference. Every tool was used the way its documentation suggests, with chunks of at most 1,000 characters.
+Run on 23 and 24 December 2026 with DocChunker 0.4.0 and 0.5.0, Docling 2.159.2, Unstructured 0.27.40, MarkItDown 0.1.10, langchain-text-splitters 1.2.0 with docx2txt 0.10 and pypdf 7.4.2, Chonkie 1.7.0 with the same two readers, and LibreOffice 24.2 as the reference. Every tool was used the way its documentation suggests, with chunks of at most 1,000 characters.
 
 ## 1. Twelve facts in one contract
 
@@ -21,6 +21,8 @@ Run on 23 December 2026 with DocChunker 0.4.0 and 0.5.0, Docling 2.159.2, Unstru
 | Table inside a table cell | - | yes | yes | yes | yes | yes |
 | Title with nothing under it | yes | - | yes | yes | yes | yes |
 | **Total** | **4** | **10** | **10** | **9** | **8** | **12** |
+
+Chonkie, added later, gives the same answers as LangChain in every line. Saved as PDF with the changes accepted, the contract is easier, because numbers and footnotes are then ordinary text: DocChunker keeps 12, LangChain and MarkItDown 11, Docling, Unstructured and Chonkie 10.
 
 This is one document, and its facts were chosen by the author of DocChunker because they matter in contracts. It shows what to check in your own tool. It is not a general ranking.
 
@@ -57,6 +59,23 @@ This is one document, and its facts were chosen by the author of DocChunker beca
 The first line shows why the old behaviour went unnoticed: cutting words at every diacritic works like a crude way of removing endings, so questions typed properly did well. The loss only appears when people type the way they usually do on a phone.
 
 This is keyword search over 240 paragraphs. Search with embeddings was not measured.
+
+## 4. Cells of long tables
+
+`tables.py` puts 155 Wikipedia tables ([WikiTableQuestions](https://github.com/ppasupat/WikiTableQuestions), CC BY-SA 4.0), all longer than one chunk, in Word files, and 50 of them also in PDF. A cell is readable when one chunk holds its value, its column name and the first cell of its row.
+
+| | Word: readable | Word: whole tables | PDF: readable | PDF: whole tables |
+|---|---|---|---|---|
+| DocChunker 0.5.0 | 100.0% | 155 of 155 | 99.4% | 37 of 50 |
+| Docling 2.159 | 99.1% | 23 of 155 | 98.2% | 4 of 50 |
+| Chonkie 1.7.0 | 18.7% | 0 of 155 | 57.8% | 0 of 50 |
+| LangChain | 21.6% | 0 of 155 | 54.4% | 0 of 50 |
+| MarkItDown | 18.8% | 0 of 155 | 33.5% | 0 of 50 |
+| Unstructured 0.27.40 | 23.9% | 0 of 155 | 32.7% | 0 of 50 |
+
+- These are all the tables in the collection that have 2,000 to 20,000 characters, 3 to 8 columns, and distinct names in the first row and first column. None was used to find bugs in DocChunker.
+- The first row is marked as header in Word. Without the mark DocChunker kept 99.6% in Word, because it did not repeat the header of one table.
+- The PDF repeats the header on every page, which helps the splitters that do not know what a table is.
 
 ## Repeat them
 
