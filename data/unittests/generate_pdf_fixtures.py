@@ -13,9 +13,10 @@ import tempfile
 from pathlib import Path
 
 from docx import Document
+from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import parse_xml
 from docx.oxml.ns import nsdecls, qn
-from docx.shared import Cm
+from docx.shared import Cm, Pt
 from PIL import Image, ImageDraw
 
 OUTPUT_DIR = Path(__file__).parent
@@ -130,6 +131,60 @@ def tables_without_lines() -> Document:
     return doc
 
 
+def resume() -> Document:
+    """A justified CV of an invented person: dates in front of the job titles,
+    bold words at the start of list items, underlined section titles."""
+    doc = Document()
+    doc.styles["Normal"].font.name = "Liberation Sans"
+    doc.styles["Normal"].font.size = Pt(11)
+    doc.styles["Normal"].paragraph_format.space_after = Pt(0)
+    section = doc.sections[0]
+    section.left_margin = section.right_margin = Cm(1.3)
+
+    def line(text, bold=False, size=11, underline=False, align=None, before=0):
+        paragraph = doc.add_paragraph()
+        run = paragraph.add_run(text)
+        run.bold, run.underline, run.font.size = bold, underline, Pt(size)
+        paragraph.alignment = align
+        paragraph.paragraph_format.space_before = Pt(before)
+        paragraph.paragraph_format.tab_stops.add_tab_stop(Cm(4.2))
+        return paragraph
+
+    def item(lead, text, level=0):
+        paragraph = doc.add_paragraph(style="List Bullet 2" if level else "List Bullet")
+        paragraph.add_run(lead).bold = True
+        paragraph.add_run(text)
+        paragraph.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+
+    centre = WD_ALIGN_PARAGRAPH.CENTER
+    line("Ana Exemplu", bold=True, size=16, align=centre)
+    line("ana@example.com", bold=True, size=12, align=centre)
+    line("Work Experience", bold=True, size=12, underline=True, before=12)
+    jobs = (("Aug 2025-Present", "Platform Engineer, Self-employed, Remote"),
+            ("Jul 2023-Aug 2025", "Software Engineer, Exemplu Bank, Cluj, Romania"),
+            ("Jan 2022-Jul 2023", "Data Engineer, Sample Maps, Cluj, Romania"),
+            ("Oct 2020-Dec 2021", "Data Analyst, Test Works, Leeds, UK"))
+    for number, (dates, title) in enumerate(jobs, 1):
+        line(f"{dates}\t{title}", bold=True, size=12, before=12)
+        item("", "Maintains the systems that the other teams build on, from the first draft to daily operation")
+        item("", f"Selected projects of job {number}:")
+        item("Ticket pipeline (software company; owner and technical lead): ",
+             "multi-stage pipeline that takes a request from ticket to release, with approvals by people, checks "
+             "on every change and limits on cost; used by four teams in two countries.", 1)
+        item("Measurement of internationalisation (public administration): ",
+             "exposed misunderstandings in telecommunications documentation and reorganised "
+             "responsibilities internationally; recommendations redirected the client's strategy.", 1)
+        item("", "Tech stack: Python, PostgreSQL, Docker")
+    line("Training and Qualifications", bold=True, size=12, underline=True, before=12)
+    for dates, title in (("Sep 2025", "Certified Example Practitioner"), ("Jan 2024", "Sample Cloud Fundamentals"),
+                         ("Mar 2021", "Project Management, Foundation Level")):
+        line(f"{dates}\t{title}", bold=True, size=12)
+    line("Education", bold=True, size=12, underline=True, before=12)
+    line("2015-2019\tUniversity of Examples", bold=True)
+    line("\tBSc Mathematics, First Class Honours", bold=True)
+    return doc
+
+
 def scanned_page() -> Document:
     """One page of text and one that is only a picture of text."""
     picture = Image.new("L", (900, 300), 255)
@@ -149,7 +204,7 @@ def main() -> None:
         for name, build in (("layout_two_columns", two_columns), ("layout_long_table", long_table),
                             ("layout_running_text", running_text), ("layout_merged_cells", merged_cells),
                             ("layout_open_tables", tables_without_lines),
-                            ("layout_scanned_page", scanned_page)):
+                            ("layout_resume", resume), ("layout_scanned_page", scanned_page)):
             source = Path(folder) / f"{name}.docx"
             build().save(source)
             subprocess.run(["soffice", "--headless", "--convert-to", "pdf", "--outdir", str(OUTPUT_DIR),

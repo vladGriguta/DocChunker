@@ -24,8 +24,10 @@ from docchunker.processors.pdf_layout import (
     body_size,
     goes_on,
     join_lines,
+    mark_underlined,
     mark_unreadable,
     open_tables,
+    rarely_hyphenates,
     reading_regions,
     region_lines,
     same_paragraph,
@@ -126,8 +128,9 @@ class PdfParser:
     def _read_page(self, page: Any, number: int, second: SecondReader) -> dict[str, Any]:
         try:
             chars, images, drawn_tables = page.chars, page.images, page.find_tables()
+            strokes = [*page.lines, *page.rects]
         except Exception:  # damaged, or packed in a way pdfplumber does not know
-            chars, images, drawn_tables = [], [], None
+            chars, images, drawn_tables, strokes = [], [], None, []
         chars = second.missed(page, chars) or chars
         failed = drawn_tables is None and not chars
         chars, unreadable = mark_unreadable(chars)
@@ -136,9 +139,12 @@ class PdfParser:
         upright = [w for w in words if w["upright"]]
         tables, in_tables = self._extract_tables(page.page_number, drawn_tables or [], upright, chars)
         regions = reading_regions([w for w in upright if id(w) not in in_tables])
+        lines = [region_lines(region, number) for region in regions]
+        for region in lines:
+            mark_underlined(region, strokes)
         rotated = [w["text"] for w in words if not w["upright"]]
         return {
-            "lines": [line for region in regions for line in [region_lines(region, number)]],
+            "lines": lines,
             "tables": tables,
             "rotated": " ".join([*rotated, slanted]).strip(),
             "height": float(page.height),
@@ -252,6 +258,7 @@ class PdfParser:
         self._body_size = body_size(all_lines)
         leading = usual_leading(all_lines)
         vocabulary = words_of(all_lines)
+        self._keep_hyphens = rarely_hyphenates(all_lines)
 
         items: list[_Item] = []
         sideways: set[str] = set()
@@ -263,7 +270,8 @@ class PdfParser:
                     starts_item = self._starts_item(paragraphs[-1] if paragraphs else None, line)
                     if paragraphs and same_paragraph(paragraphs[-1], line, starts_item, leading):
                         paragraphs[-1].lines.append(line)
-                        paragraphs[-1].text = join_lines(paragraphs[-1].text, line.text, vocabulary)
+                        paragraphs[-1].text = join_lines(
+                            paragraphs[-1].text, line.text, vocabulary, self._keep_hyphens)
                     else:
                         paragraphs.append(Paragraph([line], line.text))
                 for paragraph in paragraphs:
@@ -293,7 +301,7 @@ class PdfParser:
                 if item.lines[-1].page != paragraph.lines[0].page or before is not target \
                         or item.lines[-1].column_right != paragraph.lines[0].column_right:
                     if goes_on(item, paragraph):
-                        item.text = join_lines(item.text, paragraph.text, vocabulary)
+                        item.text = join_lines(item.text, paragraph.text, vocabulary, self._keep_hyphens)
                         item.lines = [*item.lines, *paragraph.lines]
                         return
                 break
@@ -433,12 +441,13 @@ class PdfParser:
             and not text.endswith((".", "!", "?", ":", ";", ","))
 
     @staticmethod
-    def _heading_rank(paragraph: Paragraph) -> tuple[float, int]:
-        """Larger first, then "2" before "2.3" at the same size."""
+    def _heading_rank(paragraph: Paragraph) -> tuple[float, bool, int]:
+        """Larger first, then underlined, then "2" before "2.3" at the same size."""
         number = _SECTION_NUMBER.match(paragraph.text)
-        return -paragraph.size, number.group(1).count(".") + 1 if number else 1
+        depth = number.group(1).count(".") + 1 if number else 1
+        return -paragraph.size, not paragraph.underlined, depth
 
-    def _heading_levels(self, paragraphs: list[Paragraph]) -> dict[tuple[float, int], int]:
+    def _heading_levels(self, paragraphs: list[Paragraph]) -> dict[tuple[float, bool, int], int]:
         ranks = sorted({self._heading_rank(p) for p in paragraphs if self._is_heading(p)})
         return {rank: min(index + 1, self.MAX_HEADING_LEVEL) for index, rank in enumerate(ranks)}
 

@@ -40,6 +40,10 @@ your index.
 - Running headers and footers no longer interrupt the text. Sentences and words cut by
   a line or page break are joined.
 - Letters drawn with another font ("ț", "ș") stay in their word.
+- CVs and similar pages: dates in front of job titles, and lines stretched to the right
+  edge, are no longer taken for columns or tables. Two bold titles in a row stay apart, and
+  an underlined title ranks above a plain one. List items that start in bold are not cut in
+  two. "LLM-powered" keeps its hyphen when it breaks over two lines.
 - A slanted watermark became the heading of the whole page. It is now kept once, on its own.
 - Damaged files that other programs still open are repaired and read, with a warning.
 - `Path` objects work.

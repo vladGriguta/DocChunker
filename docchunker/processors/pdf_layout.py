@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 _BOLD_FONT = re.compile(r"bold|black|heavy|semibd|demi", re.IGNORECASE)
+_SENTENCE_END = re.compile(r"[.!?:;…][\"'”’»)]*$")
 _HYPHENS = "-\u2010\u00ad"
 _UNITS = {"m", "cm", "mm", "km", "dm", "ha", "mp"}
 #: Prefixes that keep their hyphen in Romanian ("într-adevăr").
@@ -33,12 +34,25 @@ class Line:
     bold: bool
     first_word_width: float
     page: int = 0
+    column_left: float = 0.0
     column_right: float = 0.0
+    starts_bold: bool = False
+    ends_bold: bool = False
+    underlined: bool = False
+    justified: bool = False
+    #: Where the text after a label starts, as in "2019-2021    Engineer".
+    label_end: float | None = None
 
     @property
     def is_full(self) -> bool:
         """True when nothing more fitted on this line, up to a short word."""
         return self.x1 > self.column_right - 1.5 * self.size
+
+    @property
+    def is_centred(self) -> bool:
+        """Whether the line stands in the middle, away from both edges."""
+        left, right = self.x0 - self.column_left, self.column_right - self.x1
+        return min(left, right) > 2 * self.size and abs(left - right) < self.size
 
 
 @dataclass
@@ -53,6 +67,10 @@ class Paragraph:
     @property
     def bold(self) -> bool:
         return all(line.bold for line in self.lines)
+
+    @property
+    def underlined(self) -> bool:
+        return all(line.underlined for line in self.lines)
 
     @property
     def x0(self) -> float:
@@ -167,6 +185,33 @@ def _rows(words: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
     return rows
 
 
+def _is_justified(row: list[dict[str, Any]]) -> bool:
+    """Whether a line of text was stretched to the right edge, with wide spaces.
+
+    All of them are equally wide then. The cells of a table are not that
+    regular, except for columns of numbers.
+    """
+    if len(row) < 4:
+        return False
+    gaps = [b["x0"] - a["x1"] for a, b in zip(row, row[1:])]
+    words = sum(any(c.islower() for c in w["text"]) for w in row)
+    height = row[0]["bottom"] - row[0]["top"]
+    return min(gaps) > 0.4 * height and max(gaps) - min(gaps) < 0.1 * max(gaps) + 0.3 and words >= 0.5 * len(row)
+
+
+def _label_end(row: list[dict[str, Any]], size: float) -> float | None:
+    """Where the text after a short label and a wide space starts."""
+    if _is_justified(row):
+        return None
+    gaps = [b["x0"] - a["x1"] for a, b in zip(row, row[1:])]
+    for index, gap in enumerate(gaps[:4]):
+        others = gaps[:index] + gaps[index + 1:]
+        if gap > 0.7 * size and (not others or gap > 1.8 * max(others)):
+            if any(c.isalnum() for w in row[:index + 1] for c in w["text"]):
+                return float(row[index + 1]["x0"])
+    return None
+
+
 def _word_text(word: dict[str, Any], size: float, baseline: float) -> str:
     """Text of a word. A raised small number is a note mark: "law1" -> "law[1]"."""
     text, raised = "", ""
@@ -198,6 +243,9 @@ def _make_line(row: list[dict[str, Any]], page: int) -> Line:
         bottom=max(word["bottom"] for word in row),
         size=size,
         bold=bool(chars) and bold >= 0.8 * len(chars),
+        starts_bold=bool(chars and _BOLD_FONT.search(chars[0]["fontname"])),
+        ends_bold=bool(chars and _BOLD_FONT.search(chars[-1]["fontname"])),
+        label_end=_label_end(row, size),
         first_word_width=row[0]["x1"] - row[0]["x0"],
         page=page,
     )
@@ -207,18 +255,48 @@ def _make_line(row: list[dict[str, Any]], page: int) -> Line:
 # Columns
 # ----------------------------------------------------------------------
 
+def _longest_support(rows: list[list[dict[str, Any]]], x: float, open_at: set[int]) -> int:
+    """How many lines leave x open, in the longest stretch no line runs across."""
+    best = count = 0
+    for index, row in enumerate(rows):
+        if any(w["x0"] < x < w["x1"] for w in row) or \
+                index not in open_at and row[0]["x0"] < x < row[-1]["x1"]:
+            count = 0
+        elif index in open_at:
+            count += 1
+            best = max(best, count)
+    return best
+
+
+def _are_labels(rows: list[list[dict[str, Any]]], gutter: float) -> bool:
+    """Whether a narrow left side holds dates or labels for the text beside it.
+
+    Running text breaks anywhere, so many of its lines start with a small
+    letter. Labels hardly ever do.
+    """
+    lines = [[w for w in row if w["x1"] < gutter] for row in rows
+             if not any(w["x0"] < gutter < w["x1"] for w in row)]
+    starts = [line[0]["text"][:1] for line in lines if line]
+    return sum(c.islower() for c in starts) < 0.15 * len(starts)
+
+
 def _find_gutter(rows: list[list[dict[str, Any]]]) -> float | None:
     """The x position between two text columns, or None.
 
     A gutter is an empty strip at the same place on many lines, with real text
     on both sides: each side is wide and its lines mostly fill it. That keeps
     list markers, forms and tables without borders in one piece.
+
+    The lines have to follow each other: a few titles with a date in front,
+    spread over a page of ordinary text, do not make two columns.
     """
     left = min(w["x0"] for row in rows for w in row)
     right = max(w["x1"] for row in rows for w in row)
     width = right - left
     gaps: list[tuple[float, float, int]] = []
     for index, row in enumerate(rows):
+        if _is_justified(row):
+            continue
         for a, b in zip(row, row[1:]):
             if b["x0"] - a["x1"] >= max(8.0, 0.8 * (a["bottom"] - a["top"])):
                 gaps.append((a["x1"], b["x0"], index))
@@ -226,7 +304,7 @@ def _find_gutter(rows: list[list[dict[str, Any]]]) -> float | None:
     for x in {round((a + b) / 2) for a, b, _ in gaps}:
         if not left + 0.2 * width < x < right - 0.2 * width:
             continue
-        support = len({i for a, b, i in gaps if a + 2 < x < b - 2})
+        support = _longest_support(rows, x, {i for a, b, i in gaps if a + 2 < x < b - 2})
         if support >= 3 and (best is None or support > best[0]):
             best = (support, float(x))
     if best is None:
@@ -242,11 +320,36 @@ def _find_gutter(rows: list[list[dict[str, Any]]]) -> float | None:
             lefts.append(before[-1]["x1"] - before[0]["x0"])
         if after:
             rights.append(after[-1]["x1"] - after[0]["x0"])
+    if gutter < left + 0.4 * width and _are_labels(rows, gutter):
+        return None
     for widths in (lefts, rights):
         if not widths or sorted(widths)[len(widths) // 2] < 0.6 * max(widths) \
                 or max(widths) < 0.2 * width:
             return None
     return gutter
+
+
+def mark_underlined(lines: list[Line], strokes: list[dict[str, Any]]) -> None:
+    """Notes which lines are underlined from end to end. Links do not count."""
+    flat = [s for s in strokes if s["bottom"] - s["top"] < 2 and s["x1"] - s["x0"] > 2]
+    for line in lines:
+        if re.search(r"://|www\.|@", line.text):
+            continue
+        under = [s for s in flat if line.bottom - 0.35 * line.size < s["top"] < line.bottom + 0.15 * line.size
+                 and s["x0"] > line.x0 - 2 and s["x1"] < line.x1 + 2]
+        line.underlined = sum(s["x1"] - s["x0"] for s in under) > 0.85 * (line.x1 - line.x0)
+
+
+def rarely_hyphenates(lines: list[Line]) -> bool:
+    """Whether words were probably not broken at the end of lines.
+
+    A program that breaks words does so on many lines. When only one or two
+    lines of a longer text end in a hyphen, the hyphen belongs to the word.
+    """
+    full = [line for line in lines if line.is_full]
+    broken = [re.search(rf"([^\W\d_]+)[{_HYPHENS}]$", line.text) for line in full]
+    ends = sum(match is not None and not match.group(1).isupper() for match in broken)
+    return len(full) >= 25 and ends < 0.05 * len(full)
 
 
 def reading_regions(words: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
@@ -371,8 +474,8 @@ def open_tables(words: list[dict[str, Any]]) -> list[dict[str, Any]]:
     blocks: list[list[list[dict[str, Any]]]] = []
     count = 0
     for row in rows:
-        alone = len(_intervals([row], gutter))
-        if count:
+        alone = 1 if _is_justified(row) else len(_intervals([row], gutter))
+        if count and not _is_justified(row):
             together = len(_intervals([*blocks[-1], row], gutter))
             if together >= max(3, 0.7 * count):
                 blocks[-1].append(row)
@@ -417,8 +520,11 @@ def region_lines(words: list[dict[str, Any]], page: int) -> list[Line]:
     ends = sorted(line.x1 for line in lines)
     # The edge most long lines reach, not a single one that sticks out.
     right = ends[min(len(ends) - 1, round(0.95 * (len(ends) - 1)))]
+    left = min(line.x0 for line in lines)
+    justified = sum(abs(line.x1 - right) < 1.0 for line in lines) >= max(3, 0.5 * len(lines))
     for line in lines:
-        line.column_right = right
+        line.column_left, line.column_right = left, right
+        line.justified = justified
     return lines
 
 
@@ -426,11 +532,13 @@ def region_lines(words: list[dict[str, Any]], page: int) -> list[Line]:
 # Paragraphs
 # ----------------------------------------------------------------------
 
-def join_lines(first: str, second: str, vocabulary: frozenset[str] = frozenset()) -> str:
+def join_lines(first: str, second: str, vocabulary: frozenset[str] = frozenset(),
+               keep_hyphens: bool = False) -> str:
     """Two lines of one paragraph as running text, undoing word breaks.
 
     "anga-" + "jatorul" is one word, "într-" + "adevăr" keeps its hyphen. When
-    the document has the word elsewhere, that decides.
+    the document has the word elsewhere, that decides. ``keep_hyphens`` is for
+    documents that do not break words.
     """
     first, second = first.rstrip(), second.lstrip()
     if len(first) < 2 or first[-1] not in _HYPHENS or not first[-2].isalnum() or not second:
@@ -441,6 +549,8 @@ def join_lines(first: str, second: str, vocabulary: frozenset[str] = frozenset()
         return f"{first} {second}"
     if head is None or tail is None or not second[0].islower():
         return first + second  # "Cluj-Napoca", "2020-2027"
+    if len(head.group(1)) > 1 and head.group(1).isupper():
+        return first + second  # "LLM-powered"
     start, end = head.group(1).lower(), tail.group().lower()
     whole, hyphened = start + end, f"{start}-{end}"
     if whole in vocabulary and hyphened not in vocabulary:
@@ -451,7 +561,7 @@ def join_lines(first: str, second: str, vocabulary: frozenset[str] = frozenset()
         keep = False
     else:
         # A typesetter never leaves one or two letters of a word behind.
-        keep = len(start) < 2 or len(end) <= 2 or start in _KEEPS_HYPHEN
+        keep = keep_hyphens or len(start) < 2 or len(end) <= 2 or start in _KEEPS_HYPHEN
     return f"{first[:-1]}{'-' if keep else ''}{second}"
 
 
@@ -473,20 +583,36 @@ def usual_leading(lines: list[Line]) -> dict[float, float]:
     return {size: counts.most_common(1)[0][0] for size, counts in distances.items()}
 
 
+def _changes_weight(last: Line, line: Line) -> bool:
+    """Whether a bold line meets one that is not. A line that only begins or
+    ends in bold, such as "Term: the contract runs", goes on in the other."""
+    return (last.bold or line.bold) and last.ends_bold != line.starts_bold
+
+
 def same_paragraph(paragraph: Paragraph, line: Line, starts_item: bool,
                    leading: dict[float, float]) -> bool:
     """Whether a line continues the paragraph right above it."""
     last = paragraph.lines[-1]
-    if starts_item or abs(last.size - line.size) > 0.6 or last.bold != line.bold:
+    if starts_item or abs(last.size - line.size) > 0.6 or _changes_weight(last, line):
         return False
     usual = max(leading.get(line.size, 1.2 * line.size), line.size)
-    if line.bottom - last.bottom > 1.35 * usual or line.bottom <= last.bottom:
+    ended = _SENTENCE_END.search(last.text) is not None and not line.text[:1].islower()
+    distance = line.bottom - last.bottom
+    if distance > (1.15 if ended else 1.35) * usual or distance <= 0:
         return False
-    if last.bold:
-        return True  # a title over two lines
+    first = paragraph.lines[0]
+    if first.label_end is not None:
+        if abs(line.x0 - first.label_end) < 2:
+            return True  # the text beside a label goes on under itself
+        if line.label_end is not None and abs(line.x0 - first.x0) < 2:
+            return False  # the next label
+    if last.bold and line.is_centred and last.is_centred:
+        return True  # a title over two lines, cut where it looks best
     # If its first word had room on the line above, the break was meant.
     room = last.column_right - last.x1
-    if room > line.first_word_width + 0.6 * line.size:
+    if last.justified and room > max(1.5, 0.25 * line.size):
+        return False  # only the last line of a justified paragraph is short
+    if room > line.first_word_width + (0.35 if ended else 0.6) * line.size:
         return False
     # Books and laws mark a new paragraph by indenting its first line.
     indented = line.x0 - last.x0
@@ -497,8 +623,8 @@ def same_paragraph(paragraph: Paragraph, line: Line, starts_item: bool,
 def goes_on(paragraph: Paragraph, following: Paragraph) -> bool:
     """Whether a paragraph cut by a column or page break goes on in another."""
     last, first = paragraph.lines[-1], following.lines[0]
-    if abs(last.size - first.size) > 0.6 or last.bold != first.bold:
+    if abs(last.size - first.size) > 0.6 or _changes_weight(last, first):
         return False
     if first.text[:1].islower():
         return True
-    return last.is_full and not re.search(r"[.!?:;…][\"'”’»)]*$", last.text)
+    return last.is_full and not _SENTENCE_END.search(last.text)
