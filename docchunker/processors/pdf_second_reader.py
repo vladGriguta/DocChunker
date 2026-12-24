@@ -19,8 +19,14 @@ import pypdfium2.raw as raw
 
 from docchunker.processors.pdf_layout import is_unreadable
 
-#: PDFium must not be called from two threads at once.
-_LOCK = threading.Lock()
+# PDFium must not be called from two threads at once, by anyone in the process.
+# Docling reads PDFs with it too and has a lock for that, so it is shared.
+# Freeing a page is also a call: close everything while the lock is held, or
+# Python does it later, whenever it collects the object.
+try:
+    from docling.utils.locks import pypdfium2_lock as PDFIUM_LOCK
+except ImportError:
+    PDFIUM_LOCK = threading.Lock()
 #: What PDFium returns where there is no letter.
 _NOTHING = "\0\ufffe\uffff"
 
@@ -35,10 +41,12 @@ def _bytes_or_path(source: Union[str, BinaryIO]) -> Any:
 def rebuild(source: Union[str, BinaryIO]) -> BytesIO:
     """A damaged PDF written anew. PDFium opens files that others give up on."""
     rebuilt = BytesIO()
-    with _LOCK:
+    with PDFIUM_LOCK:
         document = pypdfium2.PdfDocument(_bytes_or_path(source))
-        document.save(rebuilt)
-        document.close()
+        try:
+            document.save(rebuilt)
+        finally:
+            document.close()
     return rebuilt
 
 
@@ -46,14 +54,14 @@ class SecondReader:
     """Reads single pages with PDFium. Never raises: no opinion is None."""
 
     def __init__(self, source: Union[str, BinaryIO]):
-        with _LOCK:
+        with PDFIUM_LOCK:
             try:
                 self._document: Any = pypdfium2.PdfDocument(_bytes_or_path(source))
             except Exception:
                 self._document = None
 
     def close(self) -> None:
-        with _LOCK:
+        with PDFIUM_LOCK:
             if self._document is not None:
                 self._document.close()
 
@@ -62,9 +70,11 @@ class SecondReader:
         if self._document is None or page.rotation:
             return None
         visible = sum(1 for c in chars if c["text"].strip() and not is_unreadable(c["text"]))
-        with _LOCK:
+        with PDFIUM_LOCK:
+            pdf_page = text_page = None
             try:
-                text_page = self._document[page.page_number - 1].get_textpage()
+                pdf_page = self._document[page.page_number - 1]
+                text_page = pdf_page.get_textpage()
                 text = text_page.get_text_range()
                 readable = sum(1 for c in text if not c.isspace() and c not in _NOTHING and not is_unreadable(c))
                 missing = readable - visible
@@ -73,6 +83,10 @@ class SecondReader:
                 return self._chars(text_page, float(page.height))
             except Exception:
                 return None
+            finally:
+                for opened in (text_page, pdf_page):
+                    if opened is not None:
+                        opened.close()
 
     @staticmethod
     def _chars(text_page: Any, height: float) -> list[dict[str, Any]]:
