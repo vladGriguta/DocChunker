@@ -940,7 +940,8 @@ def cards(words: list[dict[str, Any]], rects: list[dict[str, Any]]) -> dict[str,
         places = {(round(b["top"] / 3), round(b["x0"] / 3)): b for b in boxes}
         if len(places) < 4 or len({x for _, x in places}) < 2 or len({y for y, _ in places}) < 2:
             continue
-        rows, members, labels: Counter[str] = [], [], Counter()
+        rows, members = [], []
+        labels: Counter[str] = Counter()
         for _, box in sorted(places.items()):
             inside = [w for w in words if box["x0"] <= (w["x0"] + w["x1"]) / 2 <= box["x1"]
                       and box["top"] <= (w["top"] + w["bottom"]) / 2 <= box["bottom"]]
