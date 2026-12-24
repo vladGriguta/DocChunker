@@ -55,6 +55,8 @@ BULLET_ITEM_RE = re.compile(rf"^[{_MARKER_WS}]*[{_BULLET_CHARS}][{_MARKER_WS}]+(
 NUMBERED_ITEM_RE = re.compile(rf"^[{_MARKER_WS}]*(\d{{1,3}}[.)])[{_MARKER_WS}]+(\S.*)$", re.DOTALL)
 _SECTION_NUMBER = re.compile(r"^(\d{1,2}(?:\.\d{1,2})*)\.?\s+\S")
 _CONTENTS_LINE = re.compile(r"(?:[.…·_]\s?){4,}\s*\d+$")
+#: Large or bold, this is how to reach someone and not what follows is about.
+_ADDRESS = re.compile(r"\S@\S+\.\w|https?://|www\.")
 
 #: One item of a page: a paragraph of text or a table.
 _Item = Union[Paragraph, "dict[str, Any]"]
@@ -101,7 +103,18 @@ class PdfParser:
         self._warn_about_missing_text(pages)
 
         items = self._join_pages(pages)
-        return build_hierarchy(self._to_elements(items))
+        # A repeated header or footer is about the whole document, not about
+        # the section it happens to stand in on its first page.
+        outside: dict[str, list[dict[str, Any]]] = {"header": [], "footer": []}
+        inside: list[_Item] = []
+        for item in items:
+            place = item.lines[0].repeated if isinstance(item, Paragraph) and item.lines else ""
+            if place and isinstance(item, Paragraph) and not self._is_heading(item):
+                outside[place].append({"type": "paragraph", "level": 0, "content": item.text,
+                                       "page": item.lines[0].page + 1, "children": []})
+            else:
+                inside.append(item)
+        return [*outside["header"], *build_hierarchy(self._to_elements(inside)), *outside["footer"]]
 
     @staticmethod
     def _open(file_input: Any) -> tuple[Any, Any]:
@@ -443,20 +456,25 @@ class PdfParser:
             counts.update(key for key in keys if key is not None)
 
         needed = 2 if len(pages) == 2 else 3
-        kept: set[str] = set()
+        met: set[str] = set()
         for page in pages:
+            here: set[str] = set()
             contents = sum(1 for region in page["lines"] for line in region
                            if _CONTENTS_LINE.search(line.text)) >= 3
             for region in page["lines"]:
                 for line in list(region):
                     key = place(line, page["height"])
+                    if key is not None:
+                        here.add(key[0])
                     if key is not None and seen(counts, key) >= needed:
-                        if key[0] not in kept and not PAGE_NUMBER.match(line.text):
-                            kept.add(key[0])
+                        if key[0] not in met and not PAGE_NUMBER.match(line.text):
+                            met.add(key[0])
+                            line.repeated = "header" if line.top < page["height"] / 2 else "footer"
                             continue
                         region.remove(line)
                     elif contents and _CONTENTS_LINE.search(line.text):
                         region.remove(line)
+            met |= here
             page["lines"] = [region for region in page["lines"] if region]
 
     # ------------------------------------------------------------------
@@ -499,7 +517,7 @@ class PdfParser:
         """Large text, or a short bold line that does not read like a sentence."""
         text = paragraph.text.strip()
         if not text or len(text) > self.MAX_HEADING_LENGTH or BULLET_ITEM_RE.match(text) \
-                or not any(char.isalpha() for char in text):
+                or not any(char.isalpha() for char in text) or _ADDRESS.search(text):
             return False
         if paragraph.size > self._body_size * self.HEADING_SIZE_RATIO:
             return True

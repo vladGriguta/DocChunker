@@ -138,8 +138,7 @@ class TestUndersizedParagraphMerging:
         assert "num_merged_elements" not in chunks[0].metadata
         assert "is_split" not in chunks[0].metadata
 
-    def test_non_paragraph_node_breaks_merge_run(self):
-        chunker = DocumentChunker(chunk_size=1000)
+    def test_short_lines_join_the_list_between_them(self):
         list_container = {
             "type": "list_container",
             "children": [{"type": "list_item", "content": "An item", "level": 0, "num_id": -1}],
@@ -151,11 +150,33 @@ class TestUndersizedParagraphMerging:
                 make_paragraph("After the list."),
             ])
         ]
-        chunks = chunker.apply(nodes, "doc1")
+        (whole,) = DocumentChunker(chunk_size=1000).apply(nodes, "doc1")
+        assert whole.metadata["node_type"] == "list_container"
+        assert whole.text == "H1: Section\n---\nBefore the list.\n\n- An item\n\nAfter the list."
+        assert whole.metadata["num_chars"] == len(whole.text)
 
-        node_types = [c.metadata["node_type"] for c in chunks]
-        assert node_types == ["paragraph", "list_container", "paragraph"], \
-            "Paragraphs separated by another element must not be merged across it"
+        apart = DocumentChunker(chunk_size=1000, min_chunk_size=1).apply(nodes, "doc1")
+        assert [c.metadata["node_type"] for c in apart] == ["paragraph", "list_container", "paragraph"]
+
+    def test_last_item_of_a_long_list_is_not_left_alone(self):
+        text = "word " * 50
+        items = [{"type": "list_item", "content": content, "level": 0, "num_id": -1}
+                 for content in ("Short", text * 3, "Last")]
+        nodes = [make_heading("Section", 1, [{"type": "list_container", "children": items}])]
+        chunks = DocumentChunker(chunk_size=800).apply(nodes, "doc1")
+        assert all(len(c.text) <= 800 for c in chunks)
+        assert len(chunks) == 1
+
+    def test_line_above_a_table_does_not_join_the_text_before(self):
+        table = {"type": "table", "header": ["A"], "data_rows": [["1"]], "children": []}
+        nodes = [make_heading("Section", 1, [make_paragraph("word " * 60), make_paragraph("Table 1"), table])]
+        chunks = DocumentChunker(chunk_size=1000).apply(nodes, "doc1")
+        assert [c.text.split("---\n")[1] for c in chunks][1:] == ["Table 1\n\nA: 1"]
+
+    def test_short_table_does_not_join_a_long_paragraph(self):
+        table = {"type": "table", "header": ["A"], "data_rows": [["1"]], "children": []}
+        nodes = [make_heading("Section", 1, [make_paragraph("word " * 60), table])]
+        assert len(DocumentChunker(chunk_size=1000).apply(nodes, "doc1")) == 2
 
     def test_custom_min_chunk_size_controls_merging(self):
         # min_chunk_size=1 effectively disables merging.

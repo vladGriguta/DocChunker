@@ -39,15 +39,21 @@ def test_first_and_last_rows_without_a_line_are_in_the_table(chunks):
     rows = holding(chunks, "Money out | - 1 536.40")[0].text.splitlines()
     assert "Opening balance | 546.65" in rows
     assert "Closing balance | 3 810.25" in rows
-    assert not any("protected" in row for row in rows)
+    assert rows[-1] == "Your money is protected up to the legal limit."  # a line of its own
 
 
 def test_labels_beside_an_address_keep_their_values(chunks):
     details = holding(chunks, "Currency: EUR")[0]
     assert "Account name: Main" in details.text
     assert "Sort code: 00-00-00" in details.text
-    assert "Harbour" not in details.text
+    assert "12 Harbour Street\n\n" in details.text
     assert details.metadata["headings"][-1] == "NORTHWIND TRADING LTD"
+
+
+def test_footer_does_not_belong_to_the_section_above_it(chunks):
+    (footer,) = holding(chunks, "Report a lost or stolen card")
+    assert footer.metadata["headings"] == []
+    assert "Sample Square" in footer.text
 
 
 def test_an_address_is_not_a_heading(chunks):

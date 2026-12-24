@@ -30,5 +30,5 @@ test_cases:
 global_checks:
   # The line that introduces a list ("Main project phases:") is in the same
   # chunk as the list.
-  min_chunks: 8
+  min_chunks: 7
   max_empty_chunks: 0

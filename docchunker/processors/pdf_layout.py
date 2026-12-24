@@ -45,6 +45,8 @@ class Line:
     justified: bool = False
     #: Where the text after a label starts, as in "2019-2021    Engineer".
     label_end: float | None = None
+    #: "header" or "footer" when other pages repeat it there.
+    repeated: str = ""
 
     @property
     def is_full(self) -> bool:
@@ -960,7 +962,7 @@ def same_paragraph(paragraph: Paragraph, line: Line, starts_item: bool,
                    leading: dict[float, float]) -> bool:
     """Whether a line continues the paragraph right above it."""
     last = paragraph.lines[-1]
-    if starts_item or abs(last.size - line.size) > 0.6 or _changes_weight(last, line):
+    if starts_item or last.repeated != line.repeated or abs(last.size - line.size) > 0.6 or _changes_weight(last, line):
         return False
     usual = max(leading.get(line.size, 1.2 * line.size), line.size)
     ended = _SENTENCE_END.search(last.text) is not None and not line.text[:1].islower()
@@ -994,7 +996,7 @@ def same_paragraph(paragraph: Paragraph, line: Line, starts_item: bool,
 def goes_on(paragraph: Paragraph, following: Paragraph) -> bool:
     """Whether a paragraph cut by a column or page break goes on in another."""
     last, first = paragraph.lines[-1], following.lines[0]
-    if abs(last.size - first.size) > 0.6 or _changes_weight(last, first):
+    if last.repeated != first.repeated or abs(last.size - first.size) > 0.6 or _changes_weight(last, first):
         return False
     if first.text[:1].islower():
         return True

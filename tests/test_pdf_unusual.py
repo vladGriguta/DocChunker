@@ -71,7 +71,7 @@ class TestSlantedText:
     def test_watermark_does_not_fall_between_the_lines(self):
         """pdfplumber puts its letters one by one between those of the clause."""
         assert text_of([show(150, 560, "CONFIDENTIAL", 60, 45), *paragraph()]) == \
-            " ".join(PARAGRAPH) + "\nCONFIDENTIAL"
+            " ".join(PARAGRAPH) + "\n\nCONFIDENTIAL"
 
     def test_watermark_on_every_page_is_kept_once(self):
         page = [show(150, 560, "COPIE CONFORMA", 50, 45), *paragraph()]
