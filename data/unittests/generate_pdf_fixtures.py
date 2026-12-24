@@ -13,7 +13,8 @@ import tempfile
 from pathlib import Path
 
 from docx import Document
-from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.enum.section import WD_SECTION
+from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_COLOR_INDEX
 from docx.oxml import parse_xml
 from docx.oxml.ns import nsdecls, qn
 from docx.shared import Cm, Pt
@@ -65,6 +66,54 @@ def long_table() -> Document:
         for cell, value in zip(row.cells, values):
             cell.text = value
     doc.add_paragraph("Notă finală după tabel.")
+    return doc
+
+
+def numbered_lines() -> Document:
+    """A contract with line numbers in the margin, then two hard tables.
+
+    One table breaks its numbers over two lines, the other has no lines, runs
+    over several pages and names its columns only once.
+    """
+    doc = Document()
+    sentence = ("The Supplier delivers the equipment to the address in Annex 1, and the Customer checks it "
+                "within ten days of delivery. ")
+    for number in range(1, 7):
+        doc.add_paragraph(f"Article {number}").paragraph_format.space_after = Pt(0)
+        paragraph = doc.add_paragraph(sentence * 3)
+        paragraph.paragraph_format.space_after = Pt(0)
+    paragraph = doc.add_paragraph("The amount is ")
+    for text in ("in euro", " and "):
+        paragraph.add_run(text).font.highlight_color = WD_COLOR_INDEX.YELLOW if text == "in euro" else None
+    paragraph.add_run("without tax").font.highlight_color = WD_COLOR_INDEX.BRIGHT_GREEN
+    paragraph.add_run(" for each delivery.")
+    for text in ("IV.A.1. The first clause ends here.", "IV.A.2. The second clause ends here."):
+        doc.add_paragraph(text).paragraph_format.space_after = Pt(0)
+    doc.sections[0]._sectPr.append(parse_xml(f'<w:lnNumType {W} w:countBy="1" w:restart="newPage"/>'))
+
+    section = doc.add_section(WD_SECTION.NEW_PAGE)
+    for mark in section._sectPr.findall(qn("w:lnNumType")):
+        section._sectPr.remove(mark)
+    doc.add_paragraph("Sales by quarter:")
+    table = doc.add_table(3, 3)
+    table.style = "Table Grid"
+    table.autofit = False
+    rows = (("Team", "First", "Second"), ("North", "$278,000", "$312,000"), ("South", "$145,000", "$190,000"))
+    for row, values in zip(table.rows, rows):
+        for cell, value, width in zip(row.cells, values, (4, 1.9, 1.9)):
+            cell.width = Cm(width)
+            cell.text = value
+
+    doc.add_heading("Revisions", 1)
+    table = doc.add_table(1, 4)
+    for cell, name in zip(table.rows[0].cells, ("Revision", "Author", "Change", "Pages")):
+        cell.text = name
+    changes = ("Initial issue", "Corrected the torque values in section four and added a note on the wrench",
+               "New supplier for the seals", "Added inspection intervals after the audit of the northern plant")
+    for number in range(40):
+        values = (f"R{number:02d}", ("Mara", "Tomas", "Ines")[number % 3], changes[number % 4], str(200 + number))
+        for cell, value in zip(table.add_row().cells, values):
+            cell.text = value
     return doc
 
 
@@ -292,6 +341,7 @@ def main() -> None:
     (OUTPUT_DIR / "layout_statement.pdf").write_bytes(bank_statement())
     with tempfile.TemporaryDirectory() as folder:
         for name, build in (("layout_two_columns", two_columns), ("layout_long_table", long_table),
+                            ("layout_numbered_lines", numbered_lines),
                             ("layout_running_text", running_text), ("layout_merged_cells", merged_cells),
                             ("layout_open_tables", tables_without_lines),
                             ("layout_resume", resume), ("layout_scanned_page", scanned_page)):

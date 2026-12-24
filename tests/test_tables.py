@@ -62,3 +62,57 @@ def test_one_value_for_several_columns():
 def test_subtitle_and_total_inside_a_table():
     rows = [["No.", "Name", "Price"], across("Chapter I", 3), ["1", "Cable", "20"], [*across("Total", 2), "20"]]
     assert lines(rows) == ["Chapter I", "No.: 1 | Name: Cable | Price: 20", "Total | Price: 20"]
+
+
+def price_list(first: list[str], second: list[str]) -> list:
+    return [first, second, ["Europe", "Team", "101", "601"], ["Europe", "Business", "102", "602"]]
+
+
+def test_second_row_of_names_that_the_file_does_not_mark():
+    price = ["Region", "Plan", "Price", MergedCell("Price")]
+    expected = "Region: Europe | Plan: Team | Price Monthly: 101 | Price Annual: 601"
+    # The first two cells run over both rows, or are empty in one of them.
+    assert expected in lines(price_list(price, ["Region", "Plan", "Monthly", "Annual"]))
+    assert expected in lines(price_list(price, ["", "", "Monthly", "Annual"]))
+    assert expected in lines(price_list(price, ["Region", "Plan", "Monthly", "Annual"]), header_rows=1)
+
+
+def test_first_record_is_not_taken_for_a_second_row_of_names():
+    contact = ["Name", "Contact", MergedCell("Contact")]
+    rows = [contact, ["Ada", "ada@example.com", "London"], ["Ben", "ben@example.com", "Paris"]]
+    assert lines(rows)[0].startswith("Name: Ada | Contact: ada@example.com")
+    values = [["Device", "Room", MergedCell("Room")], ["", "Temperature: 22", "Pressure: 3"], ["A", "1", "2"]]
+    assert "Room: Temperature: 22" in lines(values)[0]
+
+
+def test_group_written_only_on_its_first_row():
+    rows = [["Region", "Plan", "Price"], ["Europe", "Team", "101"], ["", "Business", "102"],
+            ["", "Trial", "103"], ["Japan", "Team", "201"], ["", "Business", "202"], ["", "Trial", "203"]]
+    assert "Region: (Europe) | Plan: Trial | Price: 103" in lines(rows)
+    assert "Region: (Japan) | Plan: Business | Price: 202" in lines(rows)
+
+
+def test_empty_first_cell_stays_empty_when_it_may_mean_no_value():
+    totals = [["Item", "Note", "Price"], ["Pump", "new", "90"], ["Valve", "old", "80"], ["", "", "170"],
+              ["", "tax", "30"]]
+    assert "Item:  | Note: tax | Price: 30" in lines(totals)
+    answers = [["Done", "Task", "Days"], ["yes", "Plan", "1"], ["", "Build", "2"], ["yes", "Test", "3"],
+               ["", "Ship", "4"], ["", "Rest", "5"]]
+    assert "Done:  | Task: Ship | Days: 4" in lines(answers)
+
+
+def test_name_of_a_group_across_the_table_is_repeated():
+    rows = [["Plan", "Price"], *[row for region in ("Europe", "Japan") for row in
+                                 (across(region, 2), *[[f"Plan {i}", str(i)] for i in range(20)])]]
+    for overlap in (0, 1):
+        chunks = DocumentChunker(120, overlap).apply([table_element(rows, 0)], "doc")
+        texts = [chunk.text.splitlines() for chunk in chunks]
+        assert all(len(chunk.text) <= 120 for chunk in chunks)
+        assert all(text[0] in ("Europe", "Japan") for text in texts)
+        assert all(text[-1] not in ("Europe", "Japan") for text in texts)
+        assert sum(text[0] == "Japan" for text in texts) > 2
+
+
+def test_note_across_the_table_is_not_a_group():
+    rows = [["Plan", "Price"], across("Prices without tax.", 2), *[[f"Plan {i}", str(i)] for i in range(20)]]
+    assert lines(rows, size=100).count("Prices without tax.") == 1

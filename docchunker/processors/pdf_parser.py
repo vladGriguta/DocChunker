@@ -23,6 +23,8 @@ from docchunker.processors.pdf_layout import (
     Paragraph,
     body_size,
     goes_on,
+    is_running_text,
+    join_in_cell,
     join_lines,
     mark_underlined,
     mark_unreadable,
@@ -35,6 +37,7 @@ from docchunker.processors.pdf_layout import (
     split_off_slanted,
     usual_leading,
     without_doubles,
+    without_line_numbers,
     words_of,
 )
 from docchunker.processors.pdf_second_reader import SecondReader, rebuild
@@ -88,9 +91,10 @@ class PdfParser:
         second = SecondReader(source)
         try:
             with document:
-                pages = []
+                pages: list[dict[str, Any]] = []
+                margins: list[float] = []
                 for number, page in enumerate(document.pages):
-                    pages.append(self._read_page(page, number, second))
+                    pages.append(self._read_page(page, number, second, margins))
                     page.close()
         finally:
             second.close()
@@ -128,7 +132,8 @@ class PdfParser:
     # One page
     # ------------------------------------------------------------------
 
-    def _read_page(self, page: Any, number: int, second: SecondReader) -> dict[str, Any]:
+    def _read_page(self, page: Any, number: int, second: SecondReader,
+                   margins: list[float]) -> dict[str, Any]:
         try:
             chars, images, drawn_tables = page.chars, page.images, page.find_tables()
             strokes = [*page.lines, *page.rects]
@@ -139,7 +144,7 @@ class PdfParser:
         chars, unreadable = mark_unreadable(chars)
         chars, slanted = split_off_slanted(without_doubles(chars))
         words = extract_words(chars, x_tolerance_ratio=0.15, return_chars=True)
-        upright = [w for w in words if w["upright"]]
+        upright = without_line_numbers([w for w in words if w["upright"]], margins)
         tables, in_tables = self._extract_tables(page.page_number, drawn_tables or [], upright, chars, strokes)
         regions = reading_regions([w for w in upright if id(w) not in in_tables])
         lines = [region_lines(region, number) for region in regions]
@@ -176,6 +181,8 @@ class PdfParser:
             places = [cell for row in table.rows for cell in row.cells]
             if places.count(None) > 0.8 * len(places):
                 continue  # a chart or a drawing whose lines happen to cross
+            if is_running_text(table, words):
+                continue
             rows = [TableRow(row, number) for row in self._cell_texts(table, chars) if any(row)]
             columns = max((len(row) for row in rows), default=0)
             if columns < 2:
@@ -234,8 +241,12 @@ class PdfParser:
             in_row = inside(row.bbox, chars)
             for cell in filter(None, row.cells):
                 joined = ""
-                for line in extract_text(inside(cell, in_row), x_tolerance_ratio=0.15).splitlines():
-                    joined = join_lines(joined, line) if joined else line
+                own = inside(cell, in_row)
+                spare = cell[2] - cell[0] - max((c["x1"] for c in own), default=0) + min(
+                    (c["x0"] for c in own), default=0)
+                digit = max((c["x1"] - c["x0"] for c in own if c["text"].isdigit()), default=0)
+                for line in extract_text(own, x_tolerance_ratio=0.15).splitlines():
+                    joined = join_in_cell(joined, line, spare, digit) if joined else line
                 text_of[cell] = " ".join(joined.split())
 
         columns = len(table.rows[0].cells) if table.rows else 0
@@ -377,7 +388,12 @@ class PdfParser:
         every other row would be described with the wrong labels.
         """
         above = next((item for item in reversed(items) if isinstance(item, dict) or item.lines), None)
-        below = page_items[0]
+        rest = None  # of a cell that the page break cut
+        first = page_items[0]
+        if len(page_items) > 1 and isinstance(first, Paragraph) and isinstance(above, dict) \
+                and "starts" in above and all(abs(line.x0 - first.x0) < 2 for line in first.lines):
+            rest = next((i for i, start in enumerate(above["starts"]) if i and abs(start - first.x0) < 2), None)
+        below = page_items[0 if rest is None else 1]
         if not isinstance(above, dict) or not isinstance(below, dict):
             return
         if above["columns"] != below["columns"] or ("starts" in above) != ("starts" in below):
@@ -388,6 +404,11 @@ class PdfParser:
             same_place = all(abs(above["bbox"][i] - below["bbox"][i]) < 5 for i in (0, 2))
         if not same_place:
             return
+        if rest is not None and isinstance(first, Paragraph):
+            cut = above["rows"][-1]
+            whole = [join_lines(cell, first.text) if i == rest else cell for i, cell in enumerate(cut)]
+            above["rows"][-1] = TableRow(whole, cut.page)
+            page_items.pop(0)
         rows = below["rows"]
         if rows and rows[0] == above["rows"][0]:
             rows = rows[1:]  # the header, repeated on the new page

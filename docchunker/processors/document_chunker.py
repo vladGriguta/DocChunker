@@ -1,11 +1,22 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from typing import Any
+from typing import Any, NamedTuple
 
 from docchunker.models.chunk import Chunk
-from docchunker.processors.tables import MergedCell
+from docchunker.processors.tables import MergedCell, is_group
 from docchunker.utils.text_utils import shorten, split_text
+
+
+class _Element(NamedTuple):
+    """A list item or a table row."""
+
+    text: str
+    #: What it was cut into when it does not fit in a chunk of its own.
+    pieces: list[str]
+    page: int | None
+    #: Name of the group of rows it belongs to, written above them.
+    group: str = ""
 
 
 class _Output:
@@ -201,45 +212,54 @@ class DocumentChunker:
     # Lists and tables: sequences of elements that should stay whole
     # ------------------------------------------------------------------
 
-    def _add_elements(self, elements: Iterator[tuple[str, list[str], int | None]], headings: list[str],
+    def _add_elements(self, elements: Iterator[_Element], headings: list[str],
                       lead_in: str, node_type: str, output: _Output) -> None:
         """
         Packs list items or table rows into chunks.
 
-        Each element comes as its text, the pieces it was cut into when it does
-        not fit in a chunk of its own, and its page. The last elements of a
-        chunk are repeated in the next one when overlap is configured and they
-        fit.
+        The last elements of a chunk are repeated in the next one when overlap
+        is configured and they fit. The name of a group of table rows is
+        repeated in every chunk that starts further down in the group.
         """
         room = self._elements_room(headings, lead_in)
         start = lead_in + "\n" if lead_in else ""
-        current: list[str] = []
+        current: list[_Element] = []
         carried = 0  # how many of ``current`` repeat the previous chunk
         first_page: int | None = None
 
-        def add_current() -> None:
-            if len(current) > carried:
-                output.add(headings, start + "\n".join(current), node_type, first_page,
+        def joined(members: list[_Element]) -> str:
+            group = members[0].group if members else ""
+            return "\n".join([*([group] if group else []), *(element.text for element in members)])
+
+        def add_current(following: _Element | None = None) -> None:
+            members = list(current)
+            if following is not None and following.group and members[-1:] \
+                    and members[-1].text == following.group and not members[-1].group:
+                members.pop()  # the name of a group whose rows are all in the next chunk
+            if len(members) > carried:
+                output.add(headings, start + joined(members), node_type, first_page,
                            has_overlap=carried > 0, overlap_elements=carried)
 
-        for text, pieces, page in elements:
-            if pieces:
-                add_current()
+        for element in elements:
+            if element.pieces:
+                add_current(element)
                 current, carried = [], 0
-                for index, piece in enumerate(pieces):
-                    output.add(headings, start + piece, node_type, page, has_overlap=False, overlap_elements=0,
-                               is_split=True, split_index=index, split_total=len(pieces))
+                above = element.group + "\n" if element.group else ""
+                for index, piece in enumerate(element.pieces):
+                    output.add(headings, start + above + piece, node_type, element.page,
+                               has_overlap=False, overlap_elements=0,
+                               is_split=True, split_index=index, split_total=len(element.pieces))
                 continue
-            if current and len("\n".join(current)) + 1 + len(text) > room:
-                add_current()
+            if current and len(joined([*current, element])) > room:
+                add_current(element)
                 wanted = self.num_overlapping_elements
                 overlap = current[-wanted:] if wanted > 0 else []
-                while overlap and len("\n".join(overlap)) + 1 + len(text) > room:
+                while overlap and len(joined([*overlap, element])) > room:
                     overlap = overlap[1:]
                 current, carried = list(overlap), len(overlap)
             if len(current) == carried:
-                first_page = page
-            current.append(text)
+                first_page = element.page
+            current.append(element)
         add_current()
 
     def _elements_room(self, headings: list[str], lead_in: str) -> int:
@@ -248,12 +268,12 @@ class DocumentChunker:
     def _add_list(self, node: dict[str, Any], headings: list[str], lead_in: str, output: _Output) -> None:
         room = self._elements_room(headings, lead_in)
 
-        def items() -> Iterator[tuple[str, list[str], int | None]]:
+        def items() -> Iterator[_Element]:
             for item in node.get('children', []):
                 lines = list(self._lines(item))
                 text = "\n".join(line for line, _ in lines)
                 if text.strip():
-                    yield text, self._split_item(lines, room) if len(text) > room else [], item.get('page')
+                    yield _Element(text, self._split_item(lines, room) if len(text) > room else [], item.get('page'))
 
         self._add_elements(items(), headings, lead_in, "list_container", output)
 
@@ -356,14 +376,20 @@ class DocumentChunker:
         if not rows:
             return
 
-        def formatted() -> Iterator[tuple[str, list[str], int | None]]:
+        def formatted() -> Iterator[_Element]:
+            group = ""
             for row in rows:
                 cells = self._format_cells(header, row)
                 # A run of cells with neither name nor text is written once.
                 cells = [cell for i, cell in enumerate(cells) if any(cell) or not i or any(cells[i - 1])]
                 text = " | ".join(label + value for label, value in cells)
                 page = getattr(row, 'page', None) or node.get('page')
-                yield text, self._split_row(cells, room) if len(text) > room else [], page
+                if is_group(row):
+                    group = ""
+                space = room - len(group) - 1 if group else room
+                yield _Element(text, self._split_row(cells, space) if len(text) > space else [], page, group)
+                if is_group(row) and len(text) <= room // 4:
+                    group = text
 
         self._add_elements(formatted(), headings, lead_in, "table_rows", output)
 
