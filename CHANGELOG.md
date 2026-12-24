@@ -5,6 +5,30 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.3] - 2026-12-24
+
+Chunks of some PDF files and of some tables in Word files change, so rebuild the index if
+you have such tables.
+
+### Added
+- The name of a group in a row across the whole table ("Europe" above its rows) is repeated
+  in every chunk that starts further down in the group.
+- A group name written only on the first row of the group is added to the rows below it in
+  brackets, as in "Region: (Europe)". Only when no other cell of the table is empty, since an
+  empty cell can also mean that there is no value.
+
+### Fixed
+- Tables with two rows of column names that the file does not mark as such: "Price" above
+  "Monthly" and "Annual" gave two columns called "Price". Now they are "Price Monthly" and
+  "Price Annual".
+- PDF tables without lines lost the column names after a page break inside a row, or when all
+  column names were about equally long.
+- A number broken over two lines in a narrow cell came out as "$278,00 0".
+- Line numbers in the margin of contracts and court papers were mixed into the sentences.
+- Highlighted words and frames around text in PDFs were read as tables.
+- Short titles in the letters of the text, such as "Article 2", and clauses such as "IV.A.2."
+  were glued to the paragraph above.
+
 ## [0.5.2] - 2026-12-24
 
 Chunks of some PDF files change, so rebuild the index of your PDFs. Word files give the

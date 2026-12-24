@@ -1,6 +1,6 @@
 # DocChunker: context for coding assistants
 
-Chunks DOCX and PDF files for search and RAG. Version 0.5.2.
+Chunks DOCX and PDF files for search and RAG. Version 0.5.3.
 
 ## Rules that must not break
 

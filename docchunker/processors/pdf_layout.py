@@ -22,6 +22,9 @@ _UNITS = {"m", "cm", "mm", "km", "dm", "ha", "mp"}
 _KEEPS_HYPHEN = {"într", "dintr", "printr", "nemai", "ex", "non"}
 _AND_OR = {"and", "or", "și", "sau", "ori", "und", "oder", "bzw", "et", "ou", "e", "y", "o"}
 
+#: "IX.A.1. ", "3.2 ", "B.4 " in front of a clause.
+_OUTLINE_NUMBER = re.compile(r"(?:[IVXLC]{1,6}|[A-Z]|\d{1,2})(?:\.(?:[A-Z]|\d{1,2}))+\.?\s+\S")
+
 
 @dataclass
 class Line:
@@ -204,6 +207,73 @@ def _rows(words: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
     return rows
 
 
+def without_line_numbers(words: list[dict[str, Any]], margins: list[float]) -> list[dict[str, Any]]:
+    """Words of a page without the line numbers that contracts, court papers
+    and manuscripts carry in the left margin.
+
+    A numbered list and the first column of a table look similar. Line numbers
+    stand left of everything else, are on every line without a gap in the
+    count, and the lines beside them go on in the middle of a sentence.
+    ``margins`` keeps where they stood, so that short pages are recognised too.
+    """
+    rows = _rows(words)
+    numbered = [i for i, row in enumerate(rows) if re.fullmatch(r"\d{1,4}", row[0]["text"])]
+    if not numbered:
+        return words
+    right = Counter(round(rows[i][0]["x1"]) for i in numbered).most_common(1)[0][0]
+    numbered = [i for i in numbered if abs(rows[i][0]["x1"] - right) < 1.5]
+    texts = {i: row[1:] if i in numbered else row for i, row in enumerate(rows)
+             if numbered[0] <= i <= numbered[-1]}
+    values = [int(rows[i][0]["text"]) for i in numbered]
+    known = any(abs(right - margin) < 1.5 for margin in margins)
+    if any(b - a != 1 for a, b in zip(values, values[1:])):
+        return words
+    if not known and (len(numbered) < 8 or len(numbered) < 0.9 * len(texts)):
+        return words  # tables and text boxes have no numbers, but come later
+    beside = [row for row in texts.values() if row]
+    if not known and len(beside) < 0.4 * len(texts):
+        return words  # numbers are what the page is about
+    if any(row[0]["x0"] < right + 0.4 * (row[0]["bottom"] - row[0]["top"]) for row in beside):
+        return words
+    if not known and sum(row[0]["text"][0].islower() for row in beside) < 0.25 * len(beside):
+        return words
+    if not known:
+        margins.append(right)
+    numbers = {id(rows[i][0]) for i in numbered}
+    return [word for word in words if id(word) not in numbers]
+
+
+def is_running_text(table: Any, words: list[dict[str, Any]]) -> bool:
+    """Whether what looks like the cells of a drawn table are the backgrounds
+    of highlighted words, or frames that happen to lie on a text.
+
+    The text runs on across their edges then, with no more than a space, or
+    the edge even cuts a word. Between two cells there is more room.
+    """
+    across = apart = 0
+    for row in table.rows:
+        cells = [cell for cell in row.cells if cell]
+        for cell, following in zip(cells, cells[1:]):
+            edge = (cell[2] + following[0]) / 2
+            inside = [w for w in words if row.bbox[1] <= (w["top"] + w["bottom"]) / 2 <= row.bbox[3]
+                      and w["x1"] > cell[0] and w["x0"] < following[2]]
+            for line in _rows(inside):
+                cut = next((w for w in line if w["x0"] + 1.5 < edge < w["x1"] - 1.5), None)
+                if cut is not None:
+                    # A single word can also be too long for its cell.
+                    across += cut is not line[0] or cut["x0"] - cell[0] > 12
+                    continue
+                left = [w for w in line if w["x1"] <= edge + 1.5]
+                right = [w for w in line if w["x0"] >= edge - 1.5]
+                if left and right:
+                    space = right[0]["x0"] - left[-1]["x1"]
+                    if space < 0.35 * (left[-1]["bottom"] - left[-1]["top"]):
+                        across += 1
+                    else:
+                        apart += 1
+    return across > apart
+
+
 def _is_justified(row: list[dict[str, Any]]) -> bool:
     """Whether a line of text was stretched to the right edge, with wide spaces.
 
@@ -215,6 +285,8 @@ def _is_justified(row: list[dict[str, Any]]) -> bool:
     gaps = [b["x0"] - a["x1"] for a, b in zip(row, row[1:])]
     words = sum(any(c.islower() for c in w["text"]) for w in row)
     height = row[0]["bottom"] - row[0]["top"]
+    if max(gaps) > 3 * height and max(gaps) - min(gaps) > 1:
+        return False  # names of columns that happen to be about equally long
     return min(gaps) > 0.4 * height and max(gaps) - min(gaps) < 0.1 * max(gaps) + 0.3 and words >= 0.5 * len(row)
 
 
@@ -584,7 +656,7 @@ def ruled_tables(words: list[dict[str, Any]], strokes: list[dict[str, Any]],
         for band in bands:
             row = [""] * len(columns)
             for line in _cells(_rows(band), columns):
-                row = [join_lines(a, b) if a and b else a or b for a, b in zip(row, line)]
+                row = _join_cells(row, line, _rows(band), columns)
             rows.append(row)
         if len(rows) < 2 or sum(sum(map(bool, row)) > 1 for row in rows) < 0.7 * len(rows):
             continue
@@ -644,6 +716,23 @@ def _cells(rows: list[list[dict[str, Any]]], columns: list[tuple[float, float]])
     return lines
 
 
+def _join_cells(above: list[str], below: list[str], band: list[list[dict[str, Any]]],
+                columns: list[tuple[float, float]]) -> list[str]:
+    """Two text lines of one table row, joined cell by cell."""
+    joined = []
+    for index, (a, b) in enumerate(zip(above, below)):
+        if a and b:
+            start, end = columns[index]
+            limit = columns[index + 1][0] if index + 1 < len(columns) else end
+            own = [w for row in band for w in row if start <= (w["x0"] + w["x1"]) / 2 <= end]
+            spare = limit - max((w["x1"] for w in own), default=start)
+            digit = max((c["x1"] - c["x0"] for w in own for c in w["chars"] if c["text"].isdigit()), default=0)
+            joined.append(join_in_cell(a, b, spare, digit))
+        else:
+            joined.append(a or b)
+    return joined
+
+
 def _band_rows(band: list[list[dict[str, Any]]], columns: list[tuple[float, float]]) -> list[list[str]]:
     """The table rows in a group of text lines.
 
@@ -668,7 +757,7 @@ def _band_rows(band: list[list[dict[str, Any]]], columns: list[tuple[float, floa
         if start:
             rows.append(line)
         else:
-            rows[-1] = [join_lines(a, b) if a and b else a or b for a, b in zip(rows[-1], line)]
+            rows[-1] = _join_cells(rows[-1], line, band, columns)
     return rows
 
 
@@ -820,6 +909,21 @@ def join_lines(first: str, second: str, vocabulary: frozenset[str] = frozenset()
     return f"{first[:-1]}{'-' if keep else ''}{second}"
 
 
+def join_in_cell(first: str, second: str, spare: float, digit: float) -> str:
+    """Two lines of one table cell. A long number that did not fit is one
+    number again: "$278,00" + "0" is "$278,000".
+
+    Two amounts may also stand one below the other, so the second line must
+    complete a group of three digits, and the cell must have been too narrow.
+    ``spare`` is the width the first line left empty.
+    """
+    cut = re.search(r"\d[.,](\d{1,2})$", first)
+    rest = re.match(r"(\d{1,2})(?!\d)(?:[.,]\d+)*[\s%)]*$", second)
+    if cut and rest and len(cut.group(1)) + len(rest.group(1)) == 3 and spare < 12 + digit:
+        return first + second
+    return join_lines(first, second)
+
+
 def words_of(lines: list[Line]) -> frozenset[str]:
     """Whole words of a document, hyphenated ones included, for join_lines."""
     words: set[str] = set()
@@ -844,6 +948,14 @@ def _changes_weight(last: Line, line: Line) -> bool:
     return (last.bold or line.bold) and last.ends_bold != line.starts_bold
 
 
+def _is_short_title(line: Line) -> bool:
+    """Whether a line such as "Article 2", in the letters of the text, is a
+    title. The end of a paragraph can be as short, but ends its sentence."""
+    width = line.column_right - line.column_left
+    return line.column_right - line.x1 > 0.5 * width and line.text[:1].isupper() \
+        and len(line.text.split()) <= 6 and line.text[-1:].isalnum()
+
+
 def same_paragraph(paragraph: Paragraph, line: Line, starts_item: bool,
                    leading: dict[float, float]) -> bool:
     """Whether a line continues the paragraph right above it."""
@@ -854,6 +966,10 @@ def same_paragraph(paragraph: Paragraph, line: Line, starts_item: bool,
     ended = _SENTENCE_END.search(last.text) is not None and not line.text[:1].islower()
     distance = line.bottom - last.bottom
     if distance > (1.15 if ended else 1.35) * usual or distance <= 0:
+        return False
+    if ended and _OUTLINE_NUMBER.match(line.text):
+        return False
+    if ended and _is_short_title(line):
         return False
     first = paragraph.lines[0]
     if first.label_end is not None:
