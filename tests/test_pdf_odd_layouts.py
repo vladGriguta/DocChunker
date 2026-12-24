@@ -55,3 +55,16 @@ def test_cut_row_below_repeated_names(text):
 
 def test_one_row_of_names_with_amounts(text):
     assert "Card payments - 48.50 | Cash payments - 12.00 | Refund payments 3.20 | Fee payments 0.00" in text
+
+
+def test_three_columns_with_lines_at_different_heights(text):
+    for side, goods in (("north", "boats"), ("middle", "cranes"), ("south", "ropes")):
+        assert " ".join(
+            f"The {side} pier takes {goods} on day {day} and the keeper of it writes down"
+            f" how many {goods} came and who had sent them." for day in range(1, 6)) in " ".join(text.split())
+
+
+def test_two_columns_below_one_name(text):
+    assert "Pier: North | All of the berths Number: 135 | All of the berths Percent: 53" \
+           " | New berths only Number: 61 | New berths only Percent: 48" in text
+    assert "Pier: Island | All of the berths Number: 1,205" in text

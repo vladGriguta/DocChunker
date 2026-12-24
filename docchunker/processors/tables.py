@@ -45,6 +45,8 @@ _KINDS = (
 
 def _kind(cell: str) -> str:
     text = cell.strip()
+    if re.fullmatch(r"\([^()]*\d[^()]*\)", text):
+        text = text[1:-1].strip()  # a negative amount, or "(13.8–17.1)"
     return next((name for name, pattern in _KINDS if pattern.fullmatch(text)), "text" if text else "")
 
 
