@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.5] - 2026-12-24
+
+Only PDF chunks change, mostly in tables. Rebuild the index if you have PDF files with
+tables. Chunks of Word files stay the same.
+
+### Fixed
+- PDF tables with coloured cells, as Word exports them: the colour behind each line of text
+  was taken for a cell. Rows were split by line, and the names of the columns were repeated
+  or sat above the wrong values.
+- Forms laid out as cards, several on a row: each card is now one line with its labels and
+  values. They were read across, so the values of different people were mixed.
+- The last row of a PDF table without lines, cut by a page break with text in two or more
+  columns, is whole again.
+- PDF tables with lines only around the column names also keep their rows when descriptions
+  take several lines or are wider than their column.
+- Rows of a table at the top of a page that differ only in their numbers were dropped as
+  repeated headers.
+
 ## [0.5.4] - 2026-12-24
 
 Chunks change in many files, because very short ones are now joined with what stands next

@@ -322,13 +322,70 @@ def bank_statement() -> bytes:
     return write_pdf(pages)
 
 
+def show(x, y, text, size=9, up=False) -> str:
+    text = text.replace("(", r"\(").replace(")", r"\)")
+    turn = "0 1 -1 0" if up else "1 0 0 1"
+    return f"BT /F1 {size} Tf {turn} {x} {842 - y} Tm ({text}) Tj ET"
+
+
+def odd_layouts() -> bytes:
+    """Invented members on cards, a table whose last row goes on on the next page,
+    cells with a coloured background and a table with lines around its names only."""
+    page = [show(60, 60, "Members of the club")]
+    people = (("Ann Lee", "Parent's", "Bo Lee", "Hull"), ("Cy Day", "Partner's", "Di Day", "Leeds"),
+              ("Ed Fox", "Parent's", "Flo Fox", "York"), ("Gus Hay", "Partner's", "Ida Hay", "Hull"),
+              ("Jo Kay", "Parent's", "Kit Kay", "Leeds"), ("Liz May", "Partner's", "Max May", "York"))
+    for i, (name, kind, other, town) in enumerate(people):
+        x, y = 60 + 160 * (i % 3), 80 + 90 * (i // 3)
+        page += [f"{x} {842 - y - 80} 150 80 re S", show(x + 5, y + 14, str(i + 1)), show(x + 100, y + 14, f"M-{i + 101}"),
+                 show(x + 5, y + 30, f"Name : {name}"), show(x + 5, y + 46, kind), show(x + 5, y + 54, f"Name : {other}"),
+                 show(x + 5, y + 72, f"Town : {town}")]
+    rows = [("Order", "Goods", "Remarks")]
+    rows += [(f"A-{i}", f"Paper of kind {i}", f"Leave with shop {i}") for i in range(1, 6)]
+    columns = (60, 200, 380)
+    page += [show(60, 600, "Orders of the week")]
+    page += [show(x, 640 + 30 * i, cell) for i, row in enumerate(rows) for x, cell in zip(columns, row)]
+    rest = [show(200, 60, "A4 and A3 sheets"), show(380, 60, "North gate only")]
+    rest += [show(x, 90 + 30 * i, cell) for i in range(3)
+             for x, cell in zip(columns, (f"B-{i}", f"Ink of kind {i}", f"Call shop {i}"))]
+    return write_pdf(["\n".join(page), "\n".join(rest), shaded_cells(), expenses()])
+
+
+def shaded_cells() -> str:
+    """A table as Word writes it: the colour of a cell, then one box for each line of its text."""
+    page = [show(60, 60, "Stock of the shop")]
+    rows = [(20, (("Article",), ("In stock",), ("Shelf",))), (32, (("Lamp with", "a clip"), ("14",), ("B-2",))),
+            (32, (("Desk of", "light oak"), ("3",), ("C-9",)))]
+    top = 80
+    for height, cells in rows:
+        for x, lines in zip((60, 220, 380), cells):
+            page += ["0.8 0.9 1 rg", f"{x} {842 - top - height} 160 {height} re f"]
+            for i in range(len(lines)):
+                page.append(f"{x + 5} {842 - top - 14 - 12 * i} 150 12 re f")
+            page += ["0 g", f"{x} {842 - top - height} 160 {height} re S"]
+            page += [show(x + 6, top + 11 + 12 * i, line) for i, line in enumerate(lines)]
+        top += height
+    return "\n".join(page)
+
+
+def expenses() -> str:
+    """Lines around the names of the columns only, and descriptions of more than one line."""
+    edges = (60, 130, 200, 320, 480, 540)
+    page = [f"{a} {842 - 100} {b - a} 20 re S" for a, b in zip(edges, edges[1:])]
+    page.append(f"60 {842 - 260} 480 160 re S")
+    page += [show(x + 4, 94, name, 8) for x, name in zip(edges, ("Number", "Posted", "Payee", "Description", "Amount"))]
+    trips = ("Hull to York", "York to Leeds and Hull, with a stop in Selby for a visit", "Hull to Leeds",
+             "Leeds to York", "Selby to Hull")
+    for i, trip in enumerate(trips):
+        y = 114 + 28 * i
+        row = (f"T-{i + 1}", f"0{i + 1}/03/2026", "North Rail", "Travel of staff", f"{20 + i}.50")
+        page += [show(x + (4 if x != 480 else 30), y, cell, 8) for x, cell in zip(edges, row)]
+        page.append(show(324, y + 10, trip, 8))
+    return "\n".join(page)
+
+
 def few_lines() -> bytes:
     """Tables of invented figures that lack some of their lines, one on each page."""
-    def show(x, y, text, size=9, up=False):
-        text = text.replace("(", r"\(").replace(")", r"\)")
-        turn = "0 1 -1 0" if up else "1 0 0 1"
-        return f"BT /F1 {size} Tf {turn} {x} {842 - y} Tm ({text}) Tj ET"
-
     def line(x0, y0, x1, y1):
         return f"{x0} {842 - y0} m {x1} {842 - y1} l S"
 
@@ -410,6 +467,7 @@ def write_pdf(pages: list[str]) -> bytes:
 def main() -> None:
     (OUTPUT_DIR / "layout_statement.pdf").write_bytes(bank_statement())
     (OUTPUT_DIR / "layout_few_lines.pdf").write_bytes(few_lines())
+    (OUTPUT_DIR / "layout_odd.pdf").write_bytes(odd_layouts())
     with tempfile.TemporaryDirectory() as folder:
         for name, build in (("layout_two_columns", two_columns), ("layout_long_table", long_table),
                             ("layout_numbered_lines", numbered_lines),
