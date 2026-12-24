@@ -1,127 +1,36 @@
-# DocChunker - Context-Aware Document Chunking Library
+# DocChunker: context for coding assistants
 
-## Overview
-DocChunker is a specialized Python library designed to intelligently chunk complex documents (DOCX and PDF) while preserving their hierarchical structure and semantic context. Unlike traditional text splitters, DocChunker maintains document hierarchy, keeps related content together (like list items and table rows), and includes contextual information (headings) in each chunk for improved RAG performance.
+Chunks DOCX and PDF files for search and RAG. Version 0.5.0.
 
-**Current Version**: 0.2.0 - Full PDF support with sophisticated structure detection and configurable element overlap functionality.
+## Rules that must not break
 
-## Core Architecture
+1. Nothing a reader can see is lost silently. Text that cannot be read (scans, damaged files) gives a warning or an error.
+2. No chunk is larger than `chunk_size`, headings included. Sizes are in characters.
+3. A chunk makes sense on its own: headings, column names, parent list items and the line that introduces a list or table are repeated when something is cut.
+4. No invented content. Clause numbers are computed from Word's numbering rules, and a merged cell never takes a value from another cell.
+5. Dependencies stay permissively licensed (no AGPL).
+6. A `DocChunker` can be shared between threads: what is learned about one document lives in a copy of the parser.
 
-### Key Components
-1. **Processors** (`docchunker/processors/`)
-   - `BaseProcessor`: Abstract base class defining the processing interface
-   - `DocxProcessor`: Orchestrates DOCX parsing and chunking
-   - `PdfProcessor`: Full PDF processing with intelligent structure detection
+## How it works
 
-2. **Document Processing Pipelines**
-   - `DocxParser`: Parses DOCX into hierarchical structure with proper list detection (using XML numbering)
-   - `PdfParser`: Extracts PDF structure using PyMuPDF with paragraph consolidation and multi-signal heading detection
-   - `DocumentChunker`: Format-agnostic chunker that converts hierarchical elements into context-aware chunks with heading preservation
+`DocChunker` picks a processor by format. The parser turns a file into elements (heading, paragraph, list_item, table), `hierarchy.py` nests them, and `document_chunker.py` turns the tree into chunks.
 
-3. **Models** (`docchunker/models/`)
-   - `Chunk`: Data class representing a text chunk with metadata (type, headings, token count)
+| File in `docchunker/processors/` | Job |
+|---|---|
+| `docx_package.py` | Opens the few parts of a Word file that hold text, tolerating broken ones |
+| `docx_text.py` | What a reader sees in a paragraph: tracked changes, fields, notes, text boxes, styles, generated numbers |
+| `docx_parser.py` | Word file to elements, headings guessed from formatting when there are no heading styles |
+| `pdf_layout.py` | Characters on a page to lines, columns, paragraphs and tables without lines |
+| `pdf_parser.py` | PDF to elements: headings, lists, tables over several pages, running headers |
+| `tables.py` | Which rows are title, column names and data, for both formats |
+| `hierarchy.py` | Nesting, for both formats |
+| `document_chunker.py` | Tree to chunks |
 
-### Document Structure Representation
-Documents are parsed into a hierarchical tree where each node has:
-- `type`: heading, paragraph, list_container, list_item, table
-- `level`: depth/indentation level (0-indexed for lists)
-- `content`: text content or structured data (tables have header/data_rows)
-- `children`: nested elements
-- `num_id`: numbering ID for list items (-1 for style-based detection)
+`docchunker/evaluation/` measures retrieval: BM25 and keyword search, hit rate, MRR, coverage, comparison of settings within the same amount of text.
 
-### Chunking Strategy
-1. **Context Preservation**: Each chunk includes all parent headings (H1, H2, etc.)
-2. **Semantic Grouping**: 
-   - List items stay together until chunk size limit
-   - Table rows are chunked together with headers repeated
-3. **Size Control**: Token-based chunking using tiktoken (cl100k_base encoding)
-4. **Overlap Support**: Configurable overlap between chunks with intelligent management for lists and tables
+## Tests
 
-## Current Implementation Status
-
-### Working Features
-- ✅ **DOCX Processing**: Complete support with complex nested lists and tables
-- ✅ **PDF Processing**: Full support with intelligent structure detection
-  - PyMuPDF integration with PyPDF fallback
-  - Paragraph consolidation using bbox analysis and formatting consistency
-  - Multi-signal heading detection (font size, bold, positioning, content patterns)
-  - Advanced list detection with indentation analysis
-- ✅ **Hierarchical Structure Preservation**: Maintains document hierarchy across formats
-- ✅ **Token-based Chunk Size Control**: Accurate sizing using tiktoken
-- ✅ **Context-aware Chunking**: Heading preservation across all chunks
-- ✅ **Table Chunking**: Row-based splitting with header repetition
-- ✅ **List Container Splitting**: Smart chunking when exceeding size limits
-- ✅ **Element Overlap Functionality**: Configurable overlap with metadata tracking
-  - Overlap between list items and table rows
-  - Intelligent overlap management preventing infinite loops
-  - Metadata fields: `has_overlap`, `overlap_elements`
-- ✅ **Enhanced Testing Infrastructure**: YAML-driven framework with format-specific xfail flags
-- ✅ **Flexible Input Methods**: File paths, bytes, and BytesIO objects
-- ✅ **Unified Architecture**: Format-agnostic DocumentChunker for consistent behavior
-
-### Known Issues
-1. **File Input Limitation**: Can only load files from disk, not from in-memory DOCX objects
-2. **Large Single Elements**: Oversized paragraphs/tables aren't split (TODO comment in code)
-3. **PDF Table Detection**: Basic table detection implemented but could be enhanced with position-based analysis
-4. **Format-Specific Optimizations**: While unified chunking works well, some format-specific optimizations could potentially improve quality
-
-## Testing Infrastructure
-- **YAML-driven Framework**: Comprehensive test suite in `data/unittests/`
-- **Cross-format Testing**: Test files pair both `.docx` and `.pdf` documents with `.yaml` configurations
-- **Source-specific Expectations**: xfail flags (`xfail_pdf`, `xfail_docx`) for tracking format-specific capabilities
-- **Comprehensive Coverage**: Tests verify chunk content, context preservation, metadata accuracy, and overlap functionality
-- **Current Status**: 32 tests passing, 6 expected failures (xfail) for format-specific edge cases
-
-## Current Development Goals
-
-### Priority 1: Advanced PDF Structure Detection
-**Current State**: Basic PDF parsing working well, but could be enhanced
-**Goal**: Improve table detection and complex layout handling
-**Approach**:
-- Implement position-based table detection using bbox coordinates
-- Enhance multi-column layout detection
-- Improve figure/image caption detection
-- Add better handling of headers/footers
-
-### Priority 2: Format-Specific Enhancements
-**Goal**: Leverage the `source_format` parameter for targeted improvements
-**Potential Areas**:
-- DOCX-specific: Better handling of embedded objects and comments
-- PDF-specific: Enhanced heading detection using document outline/bookmarks
-- Cross-format: Improved metadata extraction and preservation
-
-## Code Quality Notes
-- **Type Safety**: Comprehensive type hints throughout codebase
-- **Performance**: Token counting cached with `@lru_cache`, optimized bbox analysis
-- **Architecture**: Extensive recursive processing for hierarchical structures
-- **Debugging**: Debug outputs via `write_json()` for parsed and chunked elements
-- **Format Consistency**: Unified chunking logic ensures consistent output across formats
-- **Error Handling**: Graceful fallbacks (PyMuPDF → PyPDF, enhanced heuristics)
-- **Testing**: 60%+ improvement in PDF chunk quality through paragraph consolidation
-
-## Dependencies
-- **Core**: `python-docx>=0.8.11`, `tiktoken>=0.9.0`, `pypdf>=3.15.1`, `pymupdf>=1.23.0`
-- **Testing**: `pytest>=7.4.0`, `pyyaml>=6.0.2`, `pytest-cov>=4.1.0`
-- **Development**: `mypy>=1.5.1`, `black>=23.9.1`, `isort>=5.12.0`, `ruff>=0.0.292`
-- **Optional**: LangChain integration for RAG demos, Jupyter notebooks for examples
-
-## Development Workflow (v0.2.0)
-1. **Format Detection**: Automatic DOCX/PDF format handling
-2. **Structure Extraction**: 
-   - DOCX: XML-based parsing with proper list/table detection
-   - PDF: PyMuPDF extraction with bbox analysis and paragraph consolidation
-3. **Unified Chunking**: DocumentChunker processes hierarchical elements consistently
-4. **Context Preservation**: All chunks include full heading hierarchy
-5. **Overlap Management**: Configurable overlap with intelligent deduplication
-6. **Metadata Enrichment**: Comprehensive tracking (chunk type, tokens, overlap status)
-7. **Quality Assurance**: YAML-driven tests with format-specific validation
-
-## Important Design Decisions
-- **Token-based sizing** instead of character count for LLM compatibility
-- **Heading context** always included to maintain document structure awareness
-- **Recursive processing** to handle arbitrary nesting depth
-- **Unified chunking architecture**: Format-agnostic DocumentChunker ensures consistency
-- **Separate parsing and chunking** phases for modularity and maintainability
-- **Paragraph consolidation**: Sophisticated spatial and formatting analysis for PDF coherence
-- **Multi-signal detection**: Heading detection uses font size, formatting, content, and positioning
-- **Intelligent overlap**: Context preservation without infinite loops or excessive duplication
+- `pytest`. Word documents are built in memory, PDF fixtures come from LibreOffice (`data/unittests/generate_pdf_fixtures.py`).
+- `data/unittests/*.yaml` describe expected chunks for a DOCX and its PDF.
+- A new bug gets a test that fails first, built from the construct found in the real file.
+- `benchmarks/` compares with other tools. Repeat it before changing any number in the README.

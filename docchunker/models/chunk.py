@@ -2,6 +2,8 @@
 Defines the Chunk class for representing document fragments.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass
 from typing import Any
 

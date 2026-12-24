@@ -5,6 +5,93 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - Unreleased
+
+A review of 0.4.0 with real Word and PDF files found 46 defects, 22 of them serious:
+text, clause numbers and table values that were lost or wrong in ordinary files.
+This release fixes them. One case is left: a two-column form without colons after its
+labels is read as a table with column names. Chunks will differ from 0.4.0, so rebuild
+your index.
+
+### Fixed: installation
+- `import docchunker` failed on Python 3.9 and 3.10, and with older PyMuPDF versions
+  because PyYAML was not declared. Python 3.10 to 3.14 are now tested.
+- `docchunker.__version__` said 0.1.4 in every release since.
+
+### Fixed: Word files
+- Lost without a word: tracked insertions, template fields (content controls), field
+  results, text boxes, footnotes, tables inside tables, page headers and footers, and
+  headings with nothing under them.
+- Numbers that Word generates ("7.3", "Art. 12.", "(a)") are now in the text. Every
+  second-level item used to be numbered "2.".
+- `List Bullet 2` and similar styles, and bullets under a numbered step, keep their nesting.
+- Headings are recognised from styles based on a heading style and from outline levels.
+  A style called "Heading Chapter" no longer stops the program.
+- Dates and amounts at the start of a paragraph are no longer taken for list items.
+- Files with missing pictures, without a default style, in the "strict" format, and
+  templates or files with macros (.dotx, .docm) can be read.
+
+### Fixed: PDF files
+- Text columns are read one after the other instead of line by line across the page.
+- On the second page of a table, rows were labelled with the first row of that page
+  instead of the column names. Empty merged cells took values from the row above.
+- A bold word turned a whole line into a heading. Numbered titles were taken for list items.
+- List numbers, and dates at the start of a line, were deleted.
+- Running headers and footers no longer interrupt the text. Sentences and words cut by
+  a line or page break are joined.
+- Letters drawn with another font ("ț", "ș") stay in their word.
+- CVs and similar pages: dates in front of job titles, and lines stretched to the right
+  edge, are no longer taken for columns or tables. Two bold titles in a row stay apart, and
+  an underlined title ranks above a plain one. List items that start in bold are not cut in
+  two. "LLM-powered" keeps its hyphen when it breaks over two lines.
+- A slanted watermark became the heading of the whole page. It is now kept once, on its own.
+- Damaged files that other programs still open are repaired and read, with a warning.
+- `Path` objects work.
+- Reading is two to three times faster: a 352-page book takes 19 s instead of 64 s.
+
+### Fixed: chunks
+- `chunk_size` is a limit. Lists, table rows and cells of any length used to become one
+  chunk, up to 100 times too large in public test files.
+- Pieces of a long list, row or clause repeat their parent items, column names and the
+  line that introduces them.
+- Long paragraphs are not cut after "art.", "Abs." or "No.", nor inside a word.
+- `has_overlap` is true only when something is repeated.
+- Time grows with the length of the document: 4,000 paragraphs take 0.4 s instead of 15 s.
+- One `DocChunker` can be used by several threads.
+
+### Fixed: evaluation
+- Words were cut at every letter outside a to z, so results for any language but English
+  were wrong, and Cyrillic and Greek always scored zero.
+- Expected text is found whatever its case, diacritics or line breaks.
+- A single keyword written without brackets counted every chunk as a match.
+
+### Added
+- Tables without drawn lines in PDF files.
+- A second PDF engine (PDFium) for pages where the first one misses text or fails.
+- `page` in the metadata of PDF chunks.
+- Warnings for scanned pages, damaged PDFs and text that cannot be decoded, and clear
+  errors for passwords and empty files.
+- `coverage` in evaluation reports: how often the answer is whole in some chunk.
+- `stemming_tokenizer("ro")` and a `tokenizer` option for both retrievers.
+- `document_id` for `process_document_bytes`.
+- Benchmarks against Docling, Unstructured, MarkItDown and LangChain in `benchmarks/`.
+
+### Changed
+- **PDF files are read with pdfplumber instead of PyMuPDF.** PyMuPDF is under AGPL or a
+  commercial licence, which many companies cannot accept inside a product. With its
+  current version a plain install of DocChunker took 276 MB. Now it takes 70 MB, and
+  everything in it is under a permissive licence.
+- `compare_configs` gives every configuration the same amount of retrieved text
+  (`context_chars`, default 4,000). Pass `k` for the old way, which favours large chunks.
+- `process_documents` skips files it cannot read, with a warning, instead of stopping.
+- `chunk_size` below 1, a negative overlap and a `min_chunk_size` above `chunk_size` are errors.
+- Python 3.9 is no longer listed. It never worked and gets no security updates.
+
+### Removed
+- `examples/RAG_demo.ipynb`, which used parts of LangChain that no longer exist. See
+  `examples/langchain_demo.py`.
+- `requirements.txt`, which listed packages the library does not use.
+
 ## [0.4.0] - 2026-07-29
 
 ### Added

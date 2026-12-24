@@ -15,6 +15,8 @@ from docchunker.evaluation import (
     Retriever,
     RetrievalEvaluator,
     compare_configs,
+    stemming_tokenizer,
+    tokenize,
 )
 from docchunker.models.chunk import Chunk
 
@@ -275,3 +277,107 @@ class TestEndToEnd:
         assert best_report.hit_rate == max(r.hit_rate for _, r in comparison.rows)
         table = str(comparison)
         assert "hit_rate@5" in table and "chunk_size=300" in table
+
+
+class TestOtherLanguages:
+    """The answer must not depend on how a word was typed."""
+
+    CHUNKS = [
+        Chunk("Condiții de încetare a contractului de muncă", {}),
+        Chunk("Durata concediului de odihnă al angajaților", {}),
+        Chunk("Kündigungsfristen für Beschäftigte", {}),
+    ]
+
+    @pytest.mark.parametrize("text, words", [
+        ("Ședința angajaților", ["sedinta", "angajatilor"]),
+        ("ŞEDINŢA", ["sedinta"]),  # the old cedilla letters
+        ("s\u0326edint\u0326a", ["sedinta"]),  # letter and mark stored apart
+        ("Größe, façade & Łódź", ["grosse", "facade", "lodz"]),
+        ("Срок действия", ["срок", "деиствия"]),
+        ("解約条件", ["解", "約", "条", "件"]),
+        ("clause 7.3(a)", ["clause", "7", "3", "a"]),
+    ])
+    def test_tokenize(self, text, words):
+        assert tokenize(text) == words
+
+    @pytest.mark.parametrize("question", [
+        "condiții de încetare", "conditii de incetare", "CONDIŢII DE ÎNCETARE",
+    ])
+    @pytest.mark.parametrize("retriever", [Bm25Retriever, KeywordRetriever])
+    def test_search_with_and_without_diacritics(self, retriever, question):
+        search = retriever()
+        search.index(self.CHUNKS)
+        assert search.retrieve(question, k=1)[0][0] is self.CHUNKS[0]
+
+    def test_stemming_matches_other_forms_of_a_word(self):
+        plain, stemming = Bm25Retriever(), Bm25Retriever(tokenizer=stemming_tokenizer("ro"))
+        for search in (plain, stemming):
+            search.index(self.CHUNKS)
+        assert plain.retrieve("concediu angajat") == []
+        assert stemming.retrieve("concediu angajat")[0][0] is self.CHUNKS[1]
+
+    def test_unknown_language(self):
+        with pytest.raises(ValueError, match="No stemmer for 'klingon'"):
+            stemming_tokenizer("klingon")
+
+    def test_expected_text_matches_whatever_the_spelling(self):
+        dataset = EvalDataset(queries=[
+            EvalQuery("incetare", expected_substring="ÎNCETARE A\nCONTRACTULUI"),
+            EvalQuery("concediului", expected_keywords=["angajatilor", "durata"]),
+        ])
+        report = RetrievalEvaluator(DocChunker()).evaluate_chunks(self.CHUNKS, dataset, k=1)
+        assert report.hit_rate == 1.0
+
+
+class TestCauseOfAMiss:
+    def test_text_cut_in_two_is_a_miss_of_the_chunks(self):
+        chunks = [Chunk("The notice period is", {}), Chunk("thirty days for everyone", {}), Chunk("Other text", {})]
+        dataset = EvalDataset(queries=[
+            EvalQuery("notice period", expected_substring="notice period is thirty days"),
+            EvalQuery("unrelated words", expected_substring="Other text"),
+        ])
+        report = RetrievalEvaluator(DocChunker()).evaluate_chunks(chunks, dataset)
+        assert [r.answerable for r in report.results] == [False, True]
+        assert report.hit_rate == 0.0
+        assert report.coverage == 0.5
+        assert "not whole in any chunk" in str(report)
+
+    def test_no_queries_is_an_error_not_a_zero(self):
+        with pytest.raises(ValueError, match="no queries"):
+            RetrievalEvaluator(DocChunker()).evaluate_chunks([Chunk("text", {})], EvalDataset(queries=[]))
+
+
+class TestFairComparison:
+    def test_whole_document_as_one_chunk_does_not_win(self, tmp_path):
+        from docx import Document
+
+        doc = Document()
+        for i in range(60):
+            doc.add_paragraph(f"For product type {i} the warranty is {i + 3} months from delivery, as in its data sheet.")
+        path = tmp_path / "warranty.docx"
+        doc.save(path)
+        dataset = EvalDataset(queries=[
+            EvalQuery(f"warranty for product type {i}", expected_substring=f"type {i} the warranty is {i + 3} months")
+            for i in range(0, 60, 3)
+        ])
+        configs = [{"chunk_size": 300}, {"chunk_size": 100_000, "min_chunk_size": 100_000}]
+        fair = compare_configs(path, dataset, configs, context_chars=900)
+        assert fair.best()[0] == {"chunk_size": 300}
+        assert "best 900 characters" in str(fair)
+        assert "favours larger chunks" in str(compare_configs(path, dataset, configs, k=3))
+
+
+class TestDatasetMistakes:
+    def test_one_keyword_without_brackets(self):
+        """As a list of letters it would match every chunk."""
+        assert EvalQuery("q", expected_keywords="notice").expected_keywords == ["notice"]
+
+    def test_numbers_from_yaml(self, tmp_path):
+        path = tmp_path / "set.yaml"
+        path.write_text("queries:\n- {query: when, expected_keywords: [2027], id: 5}\n")
+        query = EvalDataset.from_file(path).queries[0]
+        assert (query.expected_keywords, query.id) == (["2027"], "5")
+
+    def test_empty_expected_text_would_match_everything(self):
+        with pytest.raises(ValueError, match="every chunk would match"):
+            EvalQuery("q", expected_substring=" ")

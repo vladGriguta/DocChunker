@@ -1,27 +1,36 @@
-name: Minimal Unit Tests
+name: Tests
 
 on:
   push:
-    branches: [ main, master, develop ]
+    branches: [ main ]
   pull_request:
-    branches: [ main, master ]
+  workflow_call:
 
 jobs:
   test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
 
     steps:
     - uses: actions/checkout@v4
 
     - name: Set up Python
-      uses: actions/setup-python@v4
+      uses: actions/setup-python@v5
       with:
-        python-version: '3.11'
+        python-version: ${{ matrix.python-version }}
 
-    - name: Install dependencies
+    # First as a user gets it, without the development packages: that is how
+    # a missing dependency shows.
+    - name: Install and import
       run: |
         python -m pip install --upgrade pip
-        pip install -e ".[dev]"
+        pip install .
+        cd "$RUNNER_TEMP" && python -c "import docchunker; print(docchunker.__version__)"
 
-    - name: Run all unittests
-      run: pytest tests/ -v
+    - name: Run the tests
+      run: |
+        pip install -e ".[dev]"
+        pytest

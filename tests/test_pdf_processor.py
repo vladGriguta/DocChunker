@@ -186,22 +186,21 @@ def test_process_document_bytes_empty_content():
     chunker = DocChunker()
     
     # This should raise an error since empty bytes won't be a valid PDF
-    with pytest.raises(Exception):  # PyPDF will raise some exception for invalid content
+    with pytest.raises(Exception):
         chunker.process_document_bytes(b"", "pdf")
 
 
-def test_pdf_basic_functionality():
+TEST_DATA_DIR = Path(__file__).parent.parent / "data" / "unittests"
+READABLE_PDFS = sorted(p.name for p in TEST_DATA_DIR.glob("*.pdf") if p.name != "password.pdf")
+
+
+@pytest.mark.parametrize("name", READABLE_PDFS)
+@pytest.mark.filterwarnings("ignore:No text on page")  # one file has a scanned page on purpose
+def test_pdf_basic_functionality(name):
     """Test basic PDF processing functionality."""
-    test_data_dir = Path(__file__).parent.parent / "data" / "unittests"
-    pdf_files = list(test_data_dir.glob("*.pdf"))
-    
-    if not pdf_files:
-        pytest.skip("No PDF test files found")
-    
     chunker = DocChunker(chunk_size=1000)
     
-    # Test processing first PDF file
-    chunks = chunker.process_document(str(pdf_files[0]))
+    chunks = chunker.process_document(str(TEST_DATA_DIR / name))
     
     assert isinstance(chunks, list), "Output should be a list of chunks"
     assert len(chunks) > 0, "Should generate at least one chunk"

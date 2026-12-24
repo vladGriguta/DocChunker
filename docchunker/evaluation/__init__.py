@@ -11,7 +11,13 @@ from docchunker.evaluation.evaluator import (
     RetrievalEvaluator,
     compare_configs,
 )
-from docchunker.evaluation.retrievers import Bm25Retriever, KeywordRetriever, Retriever
+from docchunker.evaluation.retrievers import (
+    Bm25Retriever,
+    KeywordRetriever,
+    Retriever,
+    stemming_tokenizer,
+    tokenize,
+)
 
 __all__ = [
     "Bm25Retriever",
@@ -24,4 +30,6 @@ __all__ = [
     "Retriever",
     "RetrievalEvaluator",
     "compare_configs",
+    "stemming_tokenizer",
+    "tokenize",
 ]

@@ -19,9 +19,24 @@ test_cases:
     expected_metadata:
       node_type: "table_rows"
 
+  - name: "table_inside_a_content_control"
+    search_text: "Table in list"
+    expected_in_chunk:
+      - "Example Table with Long context"
+    expected_metadata:
+      node_type: "table_rows"
+    xfail_pdf: true  # see the note below
+
+  - name: "table_inside_a_table_cell"
+    search_text: "Nested table"
+    expected_in_chunk:
+      - "Optiunea I: sdvs"
+    expected_metadata:
+      node_type: "table_rows"
+    xfail_pdf: true  # see the note below
+
   - name: "Example Table with Long context"
     search_text: "Example Table with Long context"
-    num_chunks: 2
     expected_metadata:
       node_type: "table_rows"
     # The committed sample_table.pdf export is truncated: it contains only the

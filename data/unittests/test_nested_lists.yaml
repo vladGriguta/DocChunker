@@ -28,5 +28,7 @@ test_cases:
 
 # Global expectations for the document
 global_checks:
-  min_chunks: 10
+  # The line that introduces a list ("Main project phases:") is in the same
+  # chunk as the list.
+  min_chunks: 8
   max_empty_chunks: 0

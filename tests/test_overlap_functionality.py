@@ -36,13 +36,16 @@ def test_overlap_metadata_fields():
         assert first_chunk.metadata.get("has_overlap", False) == False
         assert first_chunk.metadata.get("overlap_elements", 0) == 0
         
-        # Subsequent chunks should have overlap if num_overlapping_elements > 0
-        for chunk in list_chunks[1:]:
-            assert "has_overlap" in chunk.metadata
-            assert "overlap_elements" in chunk.metadata
-            if chunker.processors["docx"].chunker.num_overlapping_elements > 0:
-                assert chunk.metadata["has_overlap"] == True
-                assert chunk.metadata["overlap_elements"] > 0
+        # A chunk claims an overlap exactly when it repeats the end of the
+        # previous one. The first chunk of a second list repeats nothing.
+        for previous, chunk in zip(list_chunks, list_chunks[1:]):
+            items = chunk.text.split("---\n")[-1].splitlines()
+            repeated = chunk.metadata["overlap_elements"]
+            assert chunk.metadata["has_overlap"] is (repeated > 0)
+            assert repeated <= 1
+            if repeated:
+                assert previous.text.endswith(items[1] if items[0].endswith(":") else items[0])
+        assert any(c.metadata["has_overlap"] for c in list_chunks)
 
 
 def test_overlap_with_different_sizes():
@@ -122,8 +125,8 @@ def test_overlap_token_counting():
 
 def test_table_overlap_functionality():
     """Test overlapping specifically for table chunks."""
-    # Use small chunk size to force table splitting
-    chunker = DocChunker(chunk_size=300, num_overlapping_elements=1)
+    # Rows are about 300 characters: room for two in a chunk, not for three
+    chunker = DocChunker(chunk_size=900, num_overlapping_elements=1)
     
     test_data_dir = Path(__file__).parent.parent / "data" / "unittests"
     test_file = test_data_dir / "sample_table.docx"
@@ -133,17 +136,18 @@ def test_table_overlap_functionality():
     
     chunks = chunker.process_document(str(test_file))
     
-    # Find table chunks
-    table_chunks = [c for c in chunks if c.metadata.get("node_type") == "table_rows"]
-    
-    if len(table_chunks) > 1:
-        # First table chunk should not have overlap
-        assert table_chunks[0].metadata.get("has_overlap", False) == False
-        
-        # Subsequent table chunks should have overlap
-        for chunk in table_chunks[1:]:
-            assert chunk.metadata.get("has_overlap", False) == True
-            assert chunk.metadata.get("overlap_elements", 0) > 0
+    # Chunks of the first table
+    table_chunks = [c for c in chunks if c.metadata.get("node_type") == "table_rows"
+                    and c.metadata["headings"] == ["Example Table with Merged Cells"]]
+
+    assert len(table_chunks) == 2
+    first, second = table_chunks
+    assert first.metadata["has_overlap"] is False
+    assert second.metadata["has_overlap"] is True
+    assert second.metadata["overlap_elements"] == 1
+    title, repeated_row, _ = second.text.split("---\n")[1].splitlines()
+    assert title.startswith("Header Row")
+    assert first.text.endswith(repeated_row)
 
 
 def test_list_overlap_functionality():

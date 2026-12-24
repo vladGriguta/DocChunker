@@ -52,9 +52,17 @@ class TestApplyDegenerateInputs:
         nodes = [{"content": "typeless node", "children": []}]
         assert make_chunker().apply(nodes, DOC_ID) == []
 
-    def test_heading_without_children_produces_no_chunk(self):
-        nodes = [heading("Lonely Heading", level=1)]
-        assert make_chunker().apply(nodes, DOC_ID) == []
+    def test_heading_without_children_is_kept_as_text(self):
+        # "Chapter II - Repealed" is all the document says about chapter II.
+        nodes = [
+            heading("Chapter I", 1, children=[paragraph("Some text.")]),
+            heading("Chapter II - Repealed", level=1),
+        ]
+        chunks = make_chunker().apply(nodes, DOC_ID)
+        assert [c.text for c in chunks] == [
+            "H1: Chapter I\n---\nSome text.",
+            "Chapter II - Repealed",
+        ]
 
     def test_list_container_without_children_produces_no_chunk(self):
         nodes = [{"type": "list_container", "level": 0, "num_id": 1, "children": []}]

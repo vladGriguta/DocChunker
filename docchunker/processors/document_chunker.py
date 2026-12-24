@@ -1,406 +1,421 @@
-import re
+from __future__ import annotations
+
+from collections.abc import Iterator
 from typing import Any
 
 from docchunker.models.chunk import Chunk
+from docchunker.processors.tables import MergedCell
+from docchunker.utils.text_utils import shorten, split_text
+
+
+class _Output:
+    """Collects the chunks of one document."""
+
+    def __init__(self, document_id: str, source_format: str, chunk_size: int):
+        self.chunks: list[Chunk] = []
+        self._document_id = document_id
+        self._source_format = source_format
+        self._chunk_size = chunk_size
+
+    def add(self, headings: list[str], content: str, node_type: str, page: int | None, **extra: Any) -> None:
+        text = heading_prefix(headings, self._chunk_size) + content
+        if page is not None:
+            extra["page"] = page
+        self.chunks.append(Chunk(text=text, metadata={
+            "document_id": self._document_id,
+            "source_type": self._source_format,
+            "node_type": node_type,
+            "headings": list(headings),
+            "num_chars": len(text),
+            **extra,
+        }))
+
+
+def heading_prefix(headings: list[str], chunk_size: int) -> str:
+    """The headings above a chunk, as they appear at its top.
+
+    They take half of a chunk at most: long ones are shortened, and when even
+    that is too much only the nearest stay. The metadata always has them whole.
+    """
+    named = [(f"H{i + 1}: ", " ".join(text.split())) for i, text in enumerate(headings) if text.strip()]
+    end = "\n---\n"
+    limit = chunk_size // 2
+    while named:
+        prefix = "\n".join(label + text for label, text in named) + end
+        if len(prefix) <= limit:
+            return prefix
+        share = (limit - len(end)) // len(named) - 5  # for "H1: " and the line break
+        if share >= 12:
+            return "\n".join(label + shorten(text, share) for label, text in named) + end
+        named = named[1:]
+    return ""
 
 
 class DocumentChunker:
     """
     Consolidates hierarchical document elements into context-aware text chunks.
-    
+
     This chunker works with hierarchical document structures produced by any parser
-    that outputs the standardized format (DOCX, PDF, etc.). It handles sophisticated
-    chunking with overlap support for lists, tables, and other complex structures.
+    that outputs the standardized format (DOCX, PDF, etc.). Everything in that
+    structure ends up in a chunk, and what a reader needs to understand a piece
+    travels with it: headings, table headers, parent list items and the line that
+    introduces a list or table.
     """
-    
-    SENTENCE_BOUNDARY_REGEX = re.compile(r"(?<=[.!?])\s+")
+
     PARAGRAPH_SEPARATOR = "\n\n"
+    #: A line that introduces a list or table is repeated in each of its chunks
+    #: unless it takes more than this share of the chunk.
+    MAX_LEAD_IN_SHARE = 1 / 3
 
     def __init__(self, chunk_size: int = 1000, num_overlapping_elements: int = 0, min_chunk_size: int | None = None):
+        if chunk_size < 1:
+            raise ValueError(f"chunk_size must be at least 1 character, got {chunk_size}")
+        if num_overlapping_elements < 0:
+            raise ValueError(f"num_overlapping_elements cannot be negative, got {num_overlapping_elements}")
         self.chunk_size = chunk_size
         self.num_overlapping_elements = num_overlapping_elements
         # Paragraph chunks smaller than this are merged with adjacent paragraphs
         # sharing the same heading context (while staying within chunk_size).
         self.min_chunk_size = min_chunk_size if min_chunk_size is not None else max(1, chunk_size // 4)
-
-    def _stringify_node_content(self, node: dict[str, Any], indent_level: int = 0) -> str:
-        """
-        Recursively stringifies a node and its children.
-        No heading context prepended here; that's handled by _create_chunk_text.
-        """
-        parts = []
-        indent = "  " * indent_level
-
-        node_type = node.get('type', 'unknown')
-
-        if node_type == 'paragraph':
-            parts.append(indent + node.get('content', ''))
-        elif node_type == 'list_item':
-            marker_level = node.get('level', 0) # 0-indexed ilvl
-            # Basic list marker, could be improved with actual numbering/bullet style
-            # Using a simple alternating marker for demonstration
-            marker = "- " if node.get('num_id', -1) == -1 or marker_level % 2 == 0 else f"{marker_level + 1}. "
-            parts.append(indent + marker + node.get('content', ''))
-        elif node_type == 'table':
-            parts.append(indent + "Table:\n" + indent + node.get('content', '').replace("\n", "\n" + indent))
-        elif node_type == 'heading':
-            parts.append(indent + f"H{node.get('level', 0)}: {node.get('content', '')}")
-        elif node_type == 'list_container':
-            # Content comes from children, handled in recursion below
-            pass
-
-        if 'children' in node and node['children']:
-            for child_node in node['children']:
-                child_indent_level = indent_level + 1 if node_type in ['list_item', 'list_container'] else indent_level
-                parts.append(self._stringify_node_content(child_node, child_indent_level))
-        
-        return "\n".join(filter(None, parts)) # Filter out empty strings that might result from empty nodes
-
-    def _create_chunk_text(self, headings: list[str], content_text: str) -> str:
-        """Helper to format the chunk text with headings."""
-        heading_prefix = ""
-        if headings:
-            # Filter out empty heading strings before joining
-            formatted_headings = [f"H{i+1}: {h_content}" for i, h_content in enumerate(headings) if h_content.strip()]
-            if formatted_headings:
-                heading_prefix = "\n".join(formatted_headings) + "\n---\n"
-        return heading_prefix + content_text
-
-    def _format_table_row(self, header: list[str], row_data: list[str]) -> str:
-        """Formats a single table row with its corresponding header."""
-        if not header or len(header) != len(row_data):
-            # Fallback if header is missing or mismatched: just join row data
-            try:
-                return " | ".join(row_data)
-            except TypeError:
-                raise ValueError("Row data must be a list of strings.")
-        return " | ".join([f"{header[i]}: {cell_data}" for i, cell_data in enumerate(row_data)])
-
-    def _process_table_node(self, node: dict[str, Any], current_headings: list[str], chunks: list[Chunk], document_id: str, source_format: str = "docx"):
-        """
-        Processes a table node, splitting it into multiple chunks by rows if necessary,
-        with overlap between chunks. Each chunk includes header context for its rows.
-        """
-        table_header = node.get('header', [])
-        data_rows = node.get('data_rows', [])
-
-        if not data_rows:
-            # If there are no data rows, but there's a header, maybe stringify just the header?
-            # Or, if table is truly empty, stringify the node as a simple table placeholder.
-            # For now, if no data_rows, we can create a simple representation or skip.
-            if table_header:
-                header_text = "Table Header: " + " | ".join(table_header)
-                full_chunk_text = self._create_chunk_text(current_headings, header_text)
-                metadata = {
-                    "document_id": document_id, "source_type": source_format,
-                    "node_type": "table_header_only", "headings": list(current_headings),
-                    "num_chars": len(full_chunk_text)
-                }
-                chunks.append(Chunk(text=full_chunk_text, metadata=metadata))
-            return
-
-        current_chunk_row_data_list: list[list[str]] = []
-        current_chunk_rows_text_parts: list[str] = []
-
-        headings_prefix_text = self._create_chunk_text(current_headings, "")
-        headings_chars = len(headings_prefix_text)
-        current_content_chars = 0
-
-        for i, row_data in enumerate(data_rows):
-            formatted_row_text = self._format_table_row(table_header, row_data)
-            row_chars = len(formatted_row_text)
-
-            if current_chunk_row_data_list and \
-               (headings_chars + current_content_chars + row_chars + len("\n")) > self.chunk_size:
-
-                chunk_content_str = "\n".join(current_chunk_rows_text_parts)
-                final_chunk_text = self._create_chunk_text(current_headings, chunk_content_str)
-                
-                # Add overlap metadata - check if this is the first chunk for this specific table
-                table_chunks_so_far = len([c for c in chunks if c.metadata.get("node_type") == "table_rows"])
-                is_first_table_chunk = table_chunks_so_far == 0
-                metadata = {
-                    "document_id": document_id, "source_type": source_format,
-                    "node_type": "table_rows", "headings": list(current_headings),
-                    "num_chars": len(final_chunk_text),
-                    "has_overlap": not is_first_table_chunk and self.num_overlapping_elements > 0,
-                    "overlap_elements": 0 if is_first_table_chunk else min(self.num_overlapping_elements, len(current_chunk_row_data_list))
-                }
-                chunks.append(Chunk(text=final_chunk_text, metadata=metadata))
-
-                if self.num_overlapping_elements > 0 and len(current_chunk_row_data_list) >= self.num_overlapping_elements:
-                    overlap_row_data = current_chunk_row_data_list[-self.num_overlapping_elements:]
-                else:
-                    overlap_row_data = []
-
-                current_chunk_row_data_list = list(overlap_row_data)
-                current_chunk_rows_text_parts = [self._format_table_row(table_header, r) for r in overlap_row_data]
-                current_content_chars = len("\n".join(current_chunk_rows_text_parts))
-
-            current_chunk_row_data_list.append(row_data)
-            current_chunk_rows_text_parts.append(formatted_row_text)
-            current_content_chars += row_chars + (len("\n") if len(current_chunk_rows_text_parts) > 1 else 0)
-
-        if current_chunk_row_data_list:
-            chunk_content_str = "\n".join(current_chunk_rows_text_parts)
-            final_chunk_text = self._create_chunk_text(current_headings, chunk_content_str)
-            
-            # Add overlap metadata for final chunk
-            table_chunks_so_far = len([c for c in chunks if c.metadata.get("node_type") == "table_rows"])
-            is_first_table_chunk = table_chunks_so_far == 0
-            metadata = {
-                "document_id": document_id, "source_type": source_format,
-                "node_type": "table_rows", "headings": list(current_headings),
-                "num_chars": len(final_chunk_text),
-                "has_overlap": not is_first_table_chunk and self.num_overlapping_elements > 0,
-                "overlap_elements": 0 if is_first_table_chunk else min(self.num_overlapping_elements, len(current_chunk_row_data_list))
-            }
-            chunks.append(Chunk(text=final_chunk_text, metadata=metadata))
-
-
-    def _process_list_container(self, node: dict[str, Any], current_headings: list[str], chunks: list[Chunk], document_id: str, source_format: str = "docx"):
-        """
-        Processes a list_container, splitting it into multiple chunks if necessary,
-        with overlap between chunks.
-        """
-        list_items = node.get('children', [])
-        if not list_items:
-            return
-
-        current_chunk_item_nodes: list[dict[str, Any]] = []
-        current_chunk_items_text_parts: list[str] = []
-
-        headings_prefix_text = self._create_chunk_text(current_headings, "")
-        headings_chars = len(headings_prefix_text)
-        current_content_chars = 0
-
-        for i, item_node in enumerate(list_items):
-            item_text = self._stringify_node_content(item_node, indent_level=0) # Indent relative to list container
-            item_chars = len(item_text)
-            # Check if adding this item would exceed the chunk size
-            # (considering headings + current items + new item)
-            if current_chunk_item_nodes and \
-               (headings_chars + current_content_chars + item_chars + len("\n")) > self.chunk_size:
-                # Finalize the current chunk
-                chunk_content_str = "\n".join(current_chunk_items_text_parts)
-                final_chunk_text = self._create_chunk_text(current_headings, chunk_content_str)
-                
-                # Add overlap metadata - check if this is the first chunk for this specific list container
-                list_chunks_so_far = len([c for c in chunks if c.metadata.get("node_type") == "list_container"])
-                is_first_list_chunk = list_chunks_so_far == 0
-                metadata = {
-                    "document_id": document_id, 
-                    "source_type": source_format,
-                    "node_type": "list_container", 
-                    "headings": list(current_headings),
-                    "num_chars": len(final_chunk_text),
-                    "has_overlap": not is_first_list_chunk and self.num_overlapping_elements > 0,
-                    "overlap_elements": 0 if is_first_list_chunk else min(self.num_overlapping_elements, len(current_chunk_item_nodes))
-                }
-                chunks.append(Chunk(text=final_chunk_text, metadata=metadata))
-
-                # TODO: revisit this logic if num_overlapping_elements > 0: only apply it if the previous chunk had significantly more items than the overlap count
-                if self.num_overlapping_elements > 0 and len(current_chunk_item_nodes) >= self.num_overlapping_elements:
-                    overlap_nodes = current_chunk_item_nodes[-self.num_overlapping_elements:]
-                else:
-                    overlap_nodes = []
-
-                current_chunk_item_nodes = list(overlap_nodes)
-                current_chunk_items_text_parts = [self._stringify_node_content(n, 0) for n in overlap_nodes]
-                current_content_chars = len("\n".join(current_chunk_items_text_parts))
-
-            # Add current item to the current chunk (or the new chunk after overlap)
-            current_chunk_item_nodes.append(item_node)
-            current_chunk_items_text_parts.append(item_text)
-            current_content_chars += item_chars + (len("\n") if len(current_chunk_items_text_parts) > 1 else 0)
-
-        # Add the last remaining chunk
-        if current_chunk_item_nodes:
-            chunk_content_str = "\n".join(current_chunk_items_text_parts)
-            final_chunk_text = self._create_chunk_text(current_headings, chunk_content_str)
-            
-            # Add overlap metadata for final chunk
-            list_chunks_so_far = len([c for c in chunks if c.metadata.get("node_type") == "list_container"])
-            is_first_list_chunk = list_chunks_so_far == 0
-            metadata = {
-                "document_id": document_id, 
-                "source_type": source_format,
-                "node_type": "list_container", 
-                "headings": list(current_headings),
-                "num_chars": len(final_chunk_text),
-                "has_overlap": not is_first_list_chunk and self.num_overlapping_elements > 0,
-                "overlap_elements": 0 if is_first_list_chunk else min(self.num_overlapping_elements, len(current_chunk_item_nodes))
-            }
-            chunks.append(Chunk(text=final_chunk_text, metadata=metadata))
-
-    def _split_text_into_sentences(self, text: str) -> list[str]:
-        """Splits text at sentence boundaries using a simple rule-based regex."""
-        sentences = [s for s in self.SENTENCE_BOUNDARY_REGEX.split(text) if s.strip()]
-        return sentences if sentences else [text]
-
-    def _split_oversized_paragraph(self, content: str, available_chars: int) -> list[str]:
-        """
-        Splits paragraph content that exceeds the available space into pieces.
-
-        Splitting happens at sentence boundaries; a hard character split is used
-        only as a fallback when a single sentence alone exceeds the available space.
-        """
-        pieces: list[str] = []
-        current_parts: list[str] = []
-        current_len = 0
-
-        for sentence in self._split_text_into_sentences(content):
-            sentence_len = len(sentence)
-            separator_len = 1 if current_parts else 0  # sentences are re-joined with " "
-
-            if current_parts and current_len + separator_len + sentence_len > available_chars:
-                pieces.append(" ".join(current_parts))
-                current_parts = []
-                current_len = 0
-
-            if sentence_len > available_chars:
-                # Fallback: hard character split for a single overlong sentence.
-                for start in range(0, sentence_len, available_chars):
-                    piece = sentence[start:start + available_chars]
-                    if len(piece) == available_chars:
-                        pieces.append(piece)
-                    else:
-                        current_parts = [piece]
-                        current_len = len(piece)
-            else:
-                current_parts.append(sentence)
-                current_len += separator_len + sentence_len
-
-        if current_parts:
-            pieces.append(" ".join(current_parts))
-        return pieces
-
-    def _emit_paragraph_group(self, paragraph_texts: list[str], current_headings: list[str], chunks: list[Chunk], document_id: str, source_format: str):
-        """Emits one chunk for a group of one or more merged paragraphs."""
-        if not paragraph_texts:
-            return
-        content = self.PARAGRAPH_SEPARATOR.join(paragraph_texts)
-        chunk_text = self._create_chunk_text(current_headings, content)
-        metadata: dict[str, Any] = {
-            "document_id": document_id,
-            "source_type": source_format,
-            "node_type": "paragraph" if len(paragraph_texts) == 1 else "paragraph_group",
-            "headings": list(current_headings),
-            "num_chars": len(chunk_text),
-        }
-        if len(paragraph_texts) > 1:
-            metadata["num_merged_elements"] = len(paragraph_texts)
-        chunks.append(Chunk(text=chunk_text, metadata=metadata))
-
-    def _emit_split_paragraph(self, content: str, current_headings: list[str], chunks: list[Chunk], document_id: str, source_format: str, available_chars: int):
-        """Emits multiple chunks for a single paragraph larger than the chunk size."""
-        pieces = self._split_oversized_paragraph(content, available_chars)
-        split_total = len(pieces)
-        for split_index, piece in enumerate(pieces):
-            chunk_text = self._create_chunk_text(current_headings, piece)
-            metadata = {
-                "document_id": document_id,
-                "source_type": source_format,
-                "node_type": "paragraph",
-                "headings": list(current_headings),
-                "num_chars": len(chunk_text),
-                "is_split": True,
-                "split_index": split_index,
-                "split_total": split_total,
-            }
-            chunks.append(Chunk(text=chunk_text, metadata=metadata))
-
-    def _flush_paragraph_buffer(self, paragraph_buffer: list[str], current_headings: list[str], chunks: list[Chunk], document_id: str, source_format: str):
-        """
-        Flushes buffered consecutive paragraphs (same heading context) as chunks.
-
-        Homogenization rules:
-        - A paragraph that would exceed chunk_size on its own is split at
-          sentence boundaries into multiple chunks.
-        - Consecutive paragraphs are merged while the current group is smaller
-          than min_chunk_size and the combined chunk stays within chunk_size.
-        """
-        if not paragraph_buffer:
-            return
-
-        headings_chars = len(self._create_chunk_text(current_headings, ""))
-        available_chars = max(self.chunk_size - headings_chars, self.min_chunk_size)
-
-        current_group: list[str] = []
-        current_content_chars = 0
-
-        for paragraph_text in paragraph_buffer:
-            paragraph_chars = len(paragraph_text)
-
-            if paragraph_chars > available_chars:
-                # Oversized paragraph: flush any pending group, then split it.
-                self._emit_paragraph_group(current_group, current_headings, chunks, document_id, source_format)
-                current_group = []
-                current_content_chars = 0
-                self._emit_split_paragraph(paragraph_text, current_headings, chunks, document_id, source_format, available_chars)
-                continue
-
-            separator_chars = len(self.PARAGRAPH_SEPARATOR) if current_group else 0
-            group_is_large_enough = (headings_chars + current_content_chars) >= self.min_chunk_size
-            would_overflow = current_content_chars + separator_chars + paragraph_chars > available_chars
-
-            if current_group and (group_is_large_enough or would_overflow):
-                self._emit_paragraph_group(current_group, current_headings, chunks, document_id, source_format)
-                current_group = []
-                current_content_chars = 0
-                separator_chars = 0
-
-            current_group.append(paragraph_text)
-            current_content_chars += separator_chars + paragraph_chars
-
-        self._emit_paragraph_group(current_group, current_headings, chunks, document_id, source_format)
-        paragraph_buffer.clear()
-
-    def _consolidate_recursive(self, nodes: list[dict[str, Any]], current_headings: list[str], chunks: list[Chunk], document_id: str, source_format: str = "docx"):
-        paragraph_buffer: list[str] = []
-
-        for node in nodes:
-            node_type = node.get('type')
-
-            if node_type == 'paragraph':
-                stringified_content = self._stringify_node_content(node, indent_level=0)
-                if stringified_content.strip():
-                    paragraph_buffer.append(stringified_content)
-                continue
-
-            # Any non-paragraph node breaks the run of consecutive paragraphs.
-            self._flush_paragraph_buffer(paragraph_buffer, current_headings, chunks, document_id, source_format)
-
-            if node_type == 'heading':
-                new_headings = list(current_headings)
-                heading_level = node.get('level', 1)
-
-                while len(new_headings) < heading_level:
-                    new_headings.append("") 
-                new_headings[heading_level - 1] = node.get('content', '')
-                new_headings = new_headings[:heading_level]
-
-                if 'children' in node and node['children']:
-                    self._consolidate_recursive(node['children'], new_headings, chunks, document_id, source_format)
-
-            elif node_type == 'list_container':
-                self._process_list_container(node, current_headings, chunks, document_id, source_format)
-
-            elif node_type == 'table':
-                self._process_table_node(node, current_headings, chunks, document_id, source_format)
-
-        self._flush_paragraph_buffer(paragraph_buffer, current_headings, chunks, document_id, source_format)
-
+        if self.min_chunk_size > chunk_size:
+            raise ValueError(f"min_chunk_size ({min_chunk_size}) cannot be larger than chunk_size ({chunk_size})")
 
     def apply(self, elements: list[dict[str, Any]], document_id: str, source_format: str = "docx") -> list[Chunk]:
         """
         Apply chunking logic to hierarchical document elements.
-        
+
         Args:
             elements: Hierarchical document structure from any parser
             document_id: Identifier for the source document
             source_format: Format of the source document (docx, pdf, etc.)
         """
-        chunks: list[Chunk] = []
-        self._consolidate_recursive(elements, [], chunks, document_id, source_format)
-        return chunks
+        output = _Output(document_id, source_format, self.chunk_size)
+        self._walk(elements, [], output)
+        return output.chunks
+
+    def _room(self, headings: list[str]) -> int:
+        """Characters left for content once the headings are in the chunk."""
+        return max(self.chunk_size - len(heading_prefix(headings, self.chunk_size)), 1)
+
+    def _walk(self, nodes: list[dict[str, Any]], headings: list[str], output: _Output) -> None:
+        paragraphs: list[tuple[str, int | None]] = []
+
+        for position, node in enumerate(nodes):
+            node_type = node.get('type')
+
+            if node_type == 'paragraph' or (node_type == 'heading' and not node.get('children')):
+                # A heading with nothing under it ("Chapter II - Repealed") is
+                # text like any other. It must not disappear.
+                text = node.get('content', '')
+                if text.strip():
+                    paragraphs.append((text, node.get('page')))
+                continue
+
+            lead_in = ""
+            if node_type in ('list_container', 'table') and position:
+                lead_in = self._take_lead_in(nodes[position - 1], paragraphs, headings)
+
+            # Any other node breaks the run of consecutive paragraphs.
+            self._add_paragraphs(paragraphs, headings, output)
+            paragraphs = []
+
+            if node_type == 'heading':
+                level = node.get('level', 1)
+                below = (headings + [""] * level)[:level - 1] + [node.get('content', '')]
+                self._walk(node['children'], below, output)
+            elif node_type == 'list_container':
+                self._add_list(node, headings, lead_in, output)
+            elif node_type == 'table':
+                self._add_table(node, headings, lead_in, output)
+
+        self._add_paragraphs(paragraphs, headings, output)
+
+    def _take_lead_in(self, previous: dict[str, Any], paragraphs: list[tuple[str, int | None]],
+                      headings: list[str]) -> str:
+        """The line just above a list or table that introduces it, if any.
+
+        "This policy does not cover:" changes the meaning of the list below, so
+        the list must not be separated from it.
+        """
+        limit = self._room(headings) * self.MAX_LEAD_IN_SHARE
+        if previous.get('type') == 'list_container':
+            # "4.1 The times to answer are:" and then a table.
+            last = list(self._lines(previous))[-1][0].strip()
+            return last if last.endswith(':') and len(last) <= limit else ""
+        if not paragraphs or previous.get('type') != 'paragraph':
+            return ""
+        text = paragraphs[-1][0].strip()
+        if text.endswith(':') and len(text) <= limit:
+            paragraphs.pop()
+            return text
+        return ""
+
+    # ------------------------------------------------------------------
+    # Paragraphs
+    # ------------------------------------------------------------------
+
+    def _add_paragraphs(self, paragraphs: list[tuple[str, int | None]], headings: list[str],
+                        output: _Output) -> None:
+        """
+        Adds consecutive paragraphs (same heading context) as chunks.
+
+        - A paragraph that would exceed chunk_size on its own is split at
+          sentence boundaries into multiple chunks.
+        - Consecutive paragraphs are merged while the current group is smaller
+          than min_chunk_size and the combined chunk stays within chunk_size.
+        """
+        room = self._room(headings)
+        prefix_size = len(heading_prefix(headings, self.chunk_size))
+        group: list[str] = []
+        first_page: int | None = None
+        size = 0
+
+        def add_group() -> None:
+            nonlocal group, size
+            if len(group) == 1:
+                output.add(headings, group[0], "paragraph", first_page)
+            elif group:
+                output.add(headings, self.PARAGRAPH_SEPARATOR.join(group), "paragraph_group", first_page,
+                           num_merged_elements=len(group))
+            group, size = [], 0
+
+        for text, page in paragraphs:
+            if len(text) > room:
+                add_group()
+                pieces = split_text(text, room)
+                for index, piece in enumerate(pieces):
+                    output.add(headings, piece, "paragraph", page,
+                               is_split=True, split_index=index, split_total=len(pieces))
+                continue
+            separator = len(self.PARAGRAPH_SEPARATOR) if group else 0
+            if group and (prefix_size + size >= self.min_chunk_size or size + separator + len(text) > room):
+                add_group()
+                separator = 0
+            if not group:
+                first_page = page
+            group.append(text)
+            size += separator + len(text)
+        add_group()
+
+    # ------------------------------------------------------------------
+    # Lists and tables: sequences of elements that should stay whole
+    # ------------------------------------------------------------------
+
+    def _add_elements(self, elements: Iterator[tuple[str, list[str], int | None]], headings: list[str],
+                      lead_in: str, node_type: str, output: _Output) -> None:
+        """
+        Packs list items or table rows into chunks.
+
+        Each element comes as its text, the pieces it was cut into when it does
+        not fit in a chunk of its own, and its page. The last elements of a
+        chunk are repeated in the next one when overlap is configured and they
+        fit.
+        """
+        room = self._elements_room(headings, lead_in)
+        start = lead_in + "\n" if lead_in else ""
+        current: list[str] = []
+        carried = 0  # how many of ``current`` repeat the previous chunk
+        first_page: int | None = None
+
+        def add_current() -> None:
+            if len(current) > carried:
+                output.add(headings, start + "\n".join(current), node_type, first_page,
+                           has_overlap=carried > 0, overlap_elements=carried)
+
+        for text, pieces, page in elements:
+            if pieces:
+                add_current()
+                current, carried = [], 0
+                for index, piece in enumerate(pieces):
+                    output.add(headings, start + piece, node_type, page, has_overlap=False, overlap_elements=0,
+                               is_split=True, split_index=index, split_total=len(pieces))
+                continue
+            if current and len("\n".join(current)) + 1 + len(text) > room:
+                add_current()
+                wanted = self.num_overlapping_elements
+                overlap = current[-wanted:] if wanted > 0 else []
+                while overlap and len("\n".join(overlap)) + 1 + len(text) > room:
+                    overlap = overlap[1:]
+                current, carried = list(overlap), len(overlap)
+            if len(current) == carried:
+                first_page = page
+            current.append(text)
+        add_current()
+
+    def _elements_room(self, headings: list[str], lead_in: str) -> int:
+        return max(self._room(headings) - (len(lead_in) + 1 if lead_in else 0), 1)
+
+    def _add_list(self, node: dict[str, Any], headings: list[str], lead_in: str, output: _Output) -> None:
+        room = self._elements_room(headings, lead_in)
+
+        def items() -> Iterator[tuple[str, list[str], int | None]]:
+            for item in node.get('children', []):
+                lines = list(self._lines(item))
+                text = "\n".join(line for line, _ in lines)
+                if text.strip():
+                    yield text, self._split_item(lines, room) if len(text) > room else [], item.get('page')
+
+        self._add_elements(items(), headings, lead_in, "list_container", output)
+
+    def _split_item(self, lines: list[tuple[str, tuple[str, ...]]], room: int) -> list[str]:
+        """
+        Cuts a list item that is too long, usually because of what is nested
+        under it. Every piece starts with the parent items of its first line, so
+        "(b) theft" still says which clause it belongs to.
+        """
+        pieces: list[str] = []
+        current: list[str] = []
+        for line, parents in lines:
+            if current and len("\n".join(current)) + 1 + len(line) <= room:
+                current.append(line)
+                continue
+            context = self._parent_lines(parents, room)
+            if current and current != context:
+                pieces.append("\n".join(current))
+            space = room - len("\n".join(context)) - 1 if context else room
+            if len(line) <= space:
+                current = [*context, line]
+                continue
+            indent = line[:len(line) - len(line.lstrip())]
+            parts = [indent + part for part in split_text(line.strip(), max(space - len(indent), 1))]
+            pieces += ["\n".join([*context, part]) for part in parts[:-1]]
+            current = [*context, parts[-1]]
+        if current:
+            pieces.append("\n".join(current))
+        return pieces
+
+    @staticmethod
+    def _parent_lines(parents: tuple[str, ...], room: int) -> list[str]:
+        """Parent items as context: whole when short, their beginning otherwise."""
+        if not parents:
+            return []
+        limit = min(120, room // (2 * len(parents)) - 1)
+        if limit < 12:  # very small chunks: only the nearest parent fits
+            return DocumentChunker._parent_lines(parents[-1:], room) if len(parents) > 1 and room >= 26 else []
+        context = []
+        for parent in parents:
+            indent = parent[:len(parent) - len(parent.lstrip())]
+            context.append(indent + shorten(parent, max(1, limit - len(indent))))
+        return context
+
+    def _lines(self, node: dict[str, Any], indent_level: int = 0,
+               parents: tuple[str, ...] = ()) -> Iterator[tuple[str, tuple[str, ...]]]:
+        """A node and everything under it as indented lines, each with the
+        lines of the list items it is nested under."""
+        node_type = node.get('type', 'unknown')
+        indent = "  " * indent_level
+        content = node.get('content', '')
+        text = ""
+
+        if node_type == 'paragraph':
+            text = content
+        elif node_type == 'list_item':
+            # The number as printed in the document. Without one it is a bullet.
+            # An empty label means the marker is already part of the text.
+            label = node.get('label')
+            marker = "- " if label is None else f"{label} " if label else ""
+            text = marker + content
+        elif node_type == 'table':
+            text = "Table:\n" + content
+        elif node_type == 'heading':
+            text = f"H{node.get('level', 0)}: {content}"
+
+        if text.strip():
+            text = indent + text.replace("\n", "\n" + indent)
+            yield text, parents
+        if node_type == 'list_item':
+            parents = (*parents, text)
+        below = indent_level + 1 if node_type in ('list_item', 'list_container') else indent_level
+        for child in node.get('children') or []:
+            yield from self._lines(child, below, parents)
+
+    def _stringify_node_content(self, node: dict[str, Any], indent_level: int = 0) -> str:
+        """A node and its children as text, without heading context."""
+        return "\n".join(line for line, _ in self._lines(node, indent_level))
+
+    def _add_table(self, node: dict[str, Any], headings: list[str], lead_in: str, output: _Output) -> None:
+        """
+        Turns a table into chunks by rows. Every cell carries its column header,
+        so a row still makes sense when it is read without the rest.
+        """
+        header = node.get('header', [])
+        rows = node.get('data_rows', [])
+        title = node.get('title', '')
+        if title:
+            # Repeated with every part of the table, shortened when long.
+            title = shorten(title, max(1, int(self._room(headings) * self.MAX_LEAD_IN_SHARE)))
+            lead_in = f"{lead_in}\n{title}" if lead_in else title
+        room = self._elements_room(headings, lead_in)
+
+        if any(header) and (not rows or max(map(len, header)) > room // 2):
+            # Nothing but names, or names so long that rows show them shortened.
+            text = "Table Header: " + " | ".join(header)
+            pieces = self._split_row([("", cell) for cell in header], room) if len(text) > room else [text]
+            for piece in pieces:
+                output.add(headings, (lead_in + "\n" if lead_in else "") + piece, "table_header_only", node.get('page'))
+        if not rows:
+            return
+
+        def formatted() -> Iterator[tuple[str, list[str], int | None]]:
+            for row in rows:
+                cells = self._format_cells(header, row)
+                # A run of cells with neither name nor text is written once.
+                cells = [cell for i, cell in enumerate(cells) if any(cell) or not i or any(cells[i - 1])]
+                text = " | ".join(label + value for label, value in cells)
+                page = getattr(row, 'page', None) or node.get('page')
+                yield text, self._split_row(cells, room) if len(text) > room else [], page
+
+        self._add_elements(formatted(), headings, lead_in, "table_rows", output)
+
+    @staticmethod
+    def _format_cells(header: list[str], row: list[str]) -> list[tuple[str, str]]:
+        """Pairs each cell with its column label ("Price: "), empty when the
+        table has no usable header for it."""
+        if not all(isinstance(cell, str) for cell in row):
+            raise ValueError("Row data must be a list of strings.")
+        if len(header) != len(row):
+            return [("", cell) for cell in row if not isinstance(cell, MergedCell)]
+        if len(row) > 1 and all(isinstance(cell, MergedCell) for cell in row[1:]):
+            return [("", row[0])]  # one cell across the whole row, a subtitle
+
+        cells: list[tuple[list[str], str]] = []
+        for name, cell in zip(header, row):
+            if not isinstance(cell, MergedCell) or not cells:
+                cells.append(([name], cell))
+            elif len(cells) == 1:
+                cells[0] = ([], cells[0][1])  # "Total" across the first columns names the row
+            else:
+                cells[-1][0].append(name)  # one value for several columns
+        labels = (" / ".join(dict.fromkeys(filter(None, names))) for names, _ in cells)
+        return [(f"{label}: " if label else "", cell) for label, (_, cell) in zip(labels, cells)]
+
+    @staticmethod
+    def _split_row(cells: list[tuple[str, str]], room: int) -> list[str]:
+        """
+        Cuts a table row that is too long. Every piece starts with the first
+        cell when that is short, since it usually names the row.
+        """
+        key = ""
+        if len("".join(cells[0])) <= room // 4 and cells[0][1]:
+            key = "".join(cells[0]) + " | "
+            cells = cells[1:]
+        space = max(room - len(key), 1)
+
+        parts: list[str] = []
+        for label, value in cells:
+            if len(label) + len(value) <= space:
+                parts.append(label + value)
+                continue
+            if len(label) > space // 2:
+                label = shorten(label, space // 3) + " " if space >= 30 else ""
+            parts += [label + piece for piece in split_text(value, space - len(label))]
+
+        pieces: list[str] = []
+        current = ""
+        for part in parts:
+            if current and len(current) + 3 + len(part) > space:
+                pieces.append(key + current)
+                current = part
+            else:
+                current = f"{current} | {part}" if current else part
+        return [*pieces, key + current]
