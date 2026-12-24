@@ -53,14 +53,25 @@ def is_value(cell: str) -> bool:
     return _kind(cell) not in ("", "text", "text with amount") or cell.strip() in ("-", "–", "—", "*", ":", "..", "...", "n/a", "na")
 
 
+def has_amount(cell: str) -> bool:
+    """A name with its amount: "Card payments - €48.50"."""
+    return _kind(cell) == "text with amount"
+
+
 def _is_long(rows: list[list[str]], index: int) -> bool:
     """Whether a row holds texts too long for column names. Above columns of
-    numbers or of "Yes" and "No" they may be longer."""
+    numbers or of "Yes" and "No" they may be longer. The first column holds
+    the names of the rows."""
     longest = max(len(cell) for cell in rows[index])
     if longest <= MAX_COLUMN_NAME:
         return False
-    below = [is_value(cell) or len(cell) < 15 for row in rows[index + 1:] for cell in row if cell]
-    return longest > 2 * MAX_COLUMN_NAME or len(rows) < index + 3 or sum(below) < 0.8 * len(below)
+    names = [cell for cell in rows[index] if any(char.isalnum() for char in cell)]
+    if longest > 2 * MAX_COLUMN_NAME or len(rows) < index + 3 or len(names) < 2:
+        return True
+    below = [is_value(cell) or len(cell) < 15 for row in rows[index + 1:] for cell in row[1:] if cell]
+    if not below:  # an empty form has names above it, texts in the first column do not
+        return any(row[0] for row in rows[index + 1:])
+    return sum(below) < 0.8 * len(below)
 
 
 def _has_column_names(rows: list[list[str]]) -> bool:

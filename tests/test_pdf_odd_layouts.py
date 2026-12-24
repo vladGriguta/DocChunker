@@ -36,3 +36,22 @@ def test_lines_around_the_names_only(text):
 
 def test_text_wider_than_its_column(text):
     assert "Description: Travel of staff York to Leeds and Hull, with a stop in Selby for a visit | Amount: 21.50" in text
+
+
+def test_accounts_keep_one_amount_in_a_cell(text):
+    assert "Piano | 1,140.00 | 1,240.00" in text
+    assert "Total fixed assets | 1,450.50 | 1,590.00" in text
+    assert "Cash in hand | 42.41 | 38.10" in text
+
+
+def test_names_below_a_chart_are_no_table(text):
+    assert "January February March April May" in text
+
+
+def test_cut_row_below_repeated_names(text):
+    assert "Revision: R5 | Change: New pump and Two hoses | Reason: The old one was Noisy in winter | Page: 15" in text
+    assert "Revision: R6 | Change: New lamp" in text
+
+
+def test_one_row_of_names_with_amounts(text):
+    assert "Card payments - 48.50 | Cash payments - 12.00 | Refund payments 3.20 | Fee payments 0.00" in text

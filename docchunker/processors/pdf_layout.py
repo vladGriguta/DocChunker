@@ -14,7 +14,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any
 
-from docchunker.processors.tables import is_value
+from docchunker.processors.tables import has_amount, is_value
 from docchunker.utils.text_utils import reading_order
 
 _BOLD_FONT = re.compile(r"bold|black|heavy|semibd|demi", re.IGNORECASE)
@@ -785,8 +785,13 @@ def _band_rows(band: list[list[dict[str, Any]]], columns: list[tuple[float, floa
     starts = [bool(cells[0]) for cells in lines]
     shared = sum(sum(map(bool, cells)) > 1 for cells in lines)
     restarts = sum(not a and b for a, b in zip(starts, starts[1:]))
+    below = sum(any(cells[1:]) for cells in lines)  # not only the name of a group
+    amounts = [i for i, column in enumerate(zip(*lines)) if i and sum(map(bool, column)) >= max(2, 0.8 * below)
+               and all(is_value(cell) for cell in column if cell)]
     if len(lines) < 3 or not (restarts or all(starts) and shared >= 0.8 * len(lines)):
-        starts = [True] + [False] * (len(lines) - 1)
+        # Two columns with an amount on nearly every line, as in accounts: no
+        # cell goes on on the next line. Otherwise all is one row.
+        starts = [True] + [len(amounts) > 1 and any(cells[i] for i in amounts) for cells in lines[1:]]
     else:
         # Lines inside a cell stand closer together than two rows.
         gaps = [min(w["top"] for w in b) - max(w["bottom"] for w in a) for a, b in zip(band, band[1:])]
@@ -860,11 +865,17 @@ def open_tables(words: list[dict[str, Any]]) -> list[dict[str, Any]]:
     # Blocks of rows between which at least two empty strips stay open.
     blocks: list[list[list[dict[str, Any]]]] = []
     count = 0
-    for row in rows:
+    for row, following in zip(rows, [*rows[1:], []]):
         alone = 1 if _is_justified(row) else len(_intervals([row], gutter))
         if count and not _is_justified(row):
             together = len(_intervals([*blocks[-1], row], gutter))
-            if together >= max(3, 0.7 * count):
+            # One text far below the columns, or closer and over the edge of two
+            # of them, is the title of something else.
+            below = min(w["top"] for w in row) - max(w["bottom"] for w in blocks[-1][-1])
+            beyond = row[0]["x0"] > min(w["x0"] for above in blocks[-1] for w in above) + gutter
+            beside = any(w["top"] < row[0]["bottom"] - 0.5 * height for w in following)  # a cell set a little lower
+            title = alone == 1 and not beside and (below > 5 * height or below > 2 * height and together < count and beyond)
+            if together >= max(3, 0.7 * count) and not title:
                 blocks[-1].append(row)
                 count = together
                 continue
@@ -892,7 +903,9 @@ def open_tables(words: list[dict[str, Any]]) -> list[dict[str, Any]]:
             average = [sum(len(cells[i]) for cells in texts) / len(texts) for i in range(len(columns))]
             is_table = len(texts) >= 3 and min(average) <= 12
         else:
-            is_table = len(texts) >= 2 or len(columns) >= 4 and len(lines_of_run) >= 2
+            # One row is mostly a stretched line or the labels of a chart, unless
+            # each cell holds a name with its amount.
+            is_table = len(texts) >= 2 or all(has_amount(cell) for cell in texts[0] if cell)
         if is_table:
             members = [w for row in lines_of_run for w in row]
             tables.append({

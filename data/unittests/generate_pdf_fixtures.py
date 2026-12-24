@@ -348,7 +348,8 @@ def odd_layouts() -> bytes:
     rest = [show(200, 60, "A4 and A3 sheets"), show(380, 60, "North gate only")]
     rest += [show(x, 90 + 30 * i, cell) for i in range(3)
              for x, cell in zip(columns, (f"B-{i}", f"Ink of kind {i}", f"Call shop {i}"))]
-    return write_pdf(["\n".join(page), "\n".join(rest), shaded_cells(), expenses()])
+    return write_pdf(["\n".join(page), "\n".join(rest), shaded_cells(), expenses(), accounts(),
+                      *repeated_names()])
 
 
 def shaded_cells() -> str:
@@ -382,6 +383,49 @@ def expenses() -> str:
         page += [show(x + (4 if x != 480 else 30), y, cell, 8) for x, cell in zip(edges, row)]
         page.append(show(324, y + 10, trip, 8))
     return "\n".join(page)
+
+
+def accounts() -> str:
+    """Invented accounts with lines above the totals only, and the names below a chart."""
+    page = [show(60, 60, "Accounts of the club")]
+    def row(y, side, name, now, before):
+        cells = [show(60, y, side)] if side else []
+        cells += [show(180, y, name)] if name else []
+        return cells + [show(x - 4.5 * len(v), y, v) for x, v in ((420, now), (500, before)) if v]
+    rows = [(90, "Fixed assets", "", "", ""), (102, "", "Piano", "1,140.00", "1,240.00"),
+            (114, "", "Chairs", "310.50", "350.00"), (126, "", "Total fixed assets", "1,450.50", "1,590.00"),
+            (150, "Current assets", "", "", ""), (162, "", "Bank account", "2,513.46", "1,910.90"),
+            (174, "", "Cash in hand", "42.41", "38.10"), (186, "", "Total current assets", "2,555.87", "1,949.00")]
+    for y, *cells in rows:
+        page += row(y, *cells)
+    page += [f"370 {842 - y} 135 0.5 re f" for y in (117, 177)]
+    page.append(show(60, 260, "Visitors by month"))
+    page += [f"{100 + 80 * i} {842 - 380} 30 {40 + 10 * i} re f" for i in range(5)]
+    page += [show(100 + 80 * i, 395, name) for i, name in enumerate(("January", "February", "March", "April", "May"))]
+    page.append(show(250, 408, "Month"))
+    page.append(show(60, 640, "Payments by type"))
+    for i, (name, amount) in enumerate((("Card", "- 48.50"), ("Cash", "- 12.00"), ("Refund", "3.20"), ("Fee", "0.00"))):
+        page += [show(60 + 120 * i, 680, f"{name} payments"), show(60 + 120 * i, 691, amount)]
+    return "\n".join(page)
+
+
+def repeated_names() -> list[str]:
+    """The names of the columns stand on both pages, and the break cuts a row."""
+    columns = (60, 160, 340, 500)
+    names = ("Revision", "Change", "Reason", "Page")
+    def grid(rows, top, heights):
+        edges = [*columns, 540]
+        page = []
+        for cells, height in zip(rows, heights):
+            page += [f"{a - 4} {842 - top - height} {b - a} {height} re S" for a, b in zip(edges, edges[1:])]
+            page += [show(x, top + 11 + 12 * i, line) for x, cell in zip(columns, cells)
+                     for i, line in enumerate(cell.split("\n"))]
+            top += height
+        return "\n".join(page)
+    rows = [names, *((f"R{i}", f"New valve {i}", f"Pressure too low in test {i}", str(i + 10)) for i in range(1, 5)),
+            ("R5", "New pump and", "The old one was", "15")]
+    rest = [names, ("", "Two hoses", "Noisy in winter", ""), ("R6", "New lamp", "Too dark", "16")]
+    return [grid(rows, 640, [18] * 5 + [18]), grid(rest, 60, [18] * 3)]
 
 
 def few_lines() -> bytes:
