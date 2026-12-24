@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.6] - 2026-12-24
+
+PDF chunks change in many files with tables, charts or formulas, so rebuild the index for
+those. Word files change only where a table has long column names above numbers.
+
+### Fixed
+- Text with wide spaces, formulas and the labels of a chart in PDFs were taken for tables of
+  a single row. They are text again.
+- PDF tables without lines where the rows stand close together, such as accounts: several
+  amounts landed in one cell. Each line with amounts is now a row.
+- A row of a PDF table cut by a page break is whole again when the column names are repeated
+  on the new page.
+- A title far below a table was taken for one of its rows, together with what follows it.
+- Long column names above numbers were not used when the names of the rows were long too.
+- Items of a numbered list with a coloured background were taken for tables.
+
 ## [0.5.5] - 2026-12-24
 
 Only PDF chunks change, mostly in tables. Rebuild the index if you have PDF files with

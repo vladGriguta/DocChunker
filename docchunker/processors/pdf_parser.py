@@ -252,6 +252,8 @@ class PdfParser:
             columns = max((len(row) for row in rows), default=0)
             if columns < 2:
                 continue  # a frame around text, not a table
+            if len(rows) == 1 and re.fullmatch(r"\d{1,3}[.)]", rows[0][0]) and sum(map(bool, rows[0])) == 2:
+                continue  # an item of a numbered list with a coloured background
             for word in words:
                 x, y = (word["x0"] + word["x1"]) / 2, (word["top"] + word["bottom"]) / 2
                 if any(c[0] <= x <= c[2] and c[1] <= y <= c[3] for c in table.cells):
@@ -509,7 +511,8 @@ class PdfParser:
         if isinstance(above, dict) and "starts" in above and between:
             texts = [item for item in page_items[:between] if isinstance(item, Paragraph)]
             rest = rest_of_row([line for item in texts for line in item.lines], above["starts"])
-            if rest is not None and between == len(page_items) and sum(map(bool, rest)) > 1:
+            if rest is not None and between == len(page_items) and (
+                    sum(map(bool, rest)) > 1 or "".join(rest)[0].islower()):
                 PdfParser._complete_row(above, rest)  # the table ends with this row
                 page_items.clear()
                 return
@@ -532,11 +535,11 @@ class PdfParser:
         rows = below["rows"]
         if rows and rows[0] == above["rows"][0]:
             rows = rows[1:]  # the header, repeated on the new page
-        elif rows and not rows[0][0]:
+        if rows and not rows[0][0]:
             # A row cut by the page break: only the unfinished cells go on.
             cut = above["rows"][-1]
             others = [*above["rows"], *rows[1:]]
-            named = "starts" in above and len(others) > 3 and all(row[0] for row in others)
+            named = len(others) > 3 and all(row[0] for row in others)
             if named or all(not cell or cell[:1].islower() for cell in rows[0]):
                 above["rows"][-1] = TableRow([f"{a} {b}".strip() for a, b in zip(cut, rows[0])], cut.page)
                 rows = rows[1:]
@@ -559,7 +562,7 @@ class PdfParser:
         def place(line: Line, height: float) -> tuple[str, int] | None:
             if 0.12 * height < line.top and line.bottom < 0.88 * height:
                 return None
-            return re.sub(r"\d+", "#", line.text), round(line.top / 4)
+            return re.sub(r"\[?\d+\]?", "#", line.text), round(line.top / 4)
 
         def seen(counts: Counter[tuple[str, int]], key: tuple[str, int]) -> int:
             return counts[key] + max(counts[(key[0], key[1] - 1)], counts[(key[0], key[1] + 1)])
