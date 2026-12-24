@@ -1,6 +1,6 @@
 # Benchmarks
 
-Run on 23 and 24 December 2026 with DocChunker 0.4.0 and 0.5.0, Docling 2.159.2, Unstructured 0.27.40, MarkItDown 0.1.10, langchain-text-splitters 1.2.0 with docx2txt 0.10 and pypdf 7.4.2, Chonkie 1.7.0 with the same two readers, and LibreOffice 24.2 as the reference. Every tool was used the way its documentation suggests, with chunks of at most 1,000 characters.
+Run on 23 and 24 December 2026 with DocChunker 0.4.0 and 0.5.0, Docling 2.159.2, Unstructured 0.27.40, MarkItDown 0.1.10, langchain-text-splitters 1.2.0 with docx2txt 0.10 and pypdf 7.4.2, Chonkie 1.7.0 with the same two readers, and LibreOffice 24.2 as the reference. Every tool was used the way its documentation suggests, with chunks of at most 1,000 characters. These were the newest releases on PyPI on 24 December 2026.
 
 ## 1. Twelve facts in one contract
 
@@ -90,7 +90,7 @@ This is keyword search over 240 paragraphs. Search with embeddings was not measu
 
 The whole table is about 1,000 characters long, which is why the difference disappears at that size.
 
-DocChunker 0.5.2 was run here, and it gives the same figures as 0.5.0 in sections 1 and 4.
+DocChunker 0.5.3 was run here, and it gives the same figures as 0.5.0 in sections 1 and 4. For section 2, both versions were run on a newer and larger copy of the files (624 with at least 20 words): each keeps 98.7% of the words and loses more than 10% in 12.3% of the files, against 97.5% and 19.4% for LangChain.
 
 ## Repeat them
 
