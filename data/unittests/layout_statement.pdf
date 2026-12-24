@@ -1,0 +1,317 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Count 3 /Kids [6 0 R 8 0 R 10 0 R] >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>
+endobj
+5 0 obj
+<< /Length 4390 >>
+stream
+BT /F2 20 Tf 356.00 780.00 Td (Account statement) Tj ET
+BT /F2 12 Tf 46.00 726.00 Td (NORTHWIND TRADING LTD) Tj ET
+BT /F1 7.5 Tf 46.00 713.00 Td (Flat 7, Mill House) Tj ET
+BT /F1 7.5 Tf 46.00 702.50 Td (12 Harbour Street) Tj ET
+BT /F1 7.5 Tf 46.00 692.00 Td (BS1 4XX) Tj ET
+BT /F1 7.5 Tf 46.00 681.50 Td (Bristol) Tj ET
+BT /F1 7.5 Tf 334.00 702.50 Td (Account name) Tj ET
+BT /F1 7.5 Tf 431.00 702.50 Td (Main) Tj ET
+BT /F1 7.5 Tf 334.00 690.50 Td (Currency) Tj ET
+BT /F1 7.5 Tf 431.00 690.50 Td (EUR) Tj ET
+BT /F1 7.5 Tf 334.00 678.50 Td (Type) Tj ET
+BT /F1 7.5 Tf 431.00 678.50 Td (Local) Tj ET
+BT /F1 7.5 Tf 334.00 666.50 Td (Account number) Tj ET
+BT /F1 7.5 Tf 431.00 666.50 Td (00012345) Tj ET
+BT /F1 7.5 Tf 334.00 654.50 Td (Sort code) Tj ET
+BT /F1 7.5 Tf 431.00 654.50 Td (00-00-00) Tj ET
+BT /F1 7.5 Tf 334.00 642.50 Td (Reference) Tj ET
+BT /F1 7.5 Tf 431.00 642.50 Td (NW-1) Tj ET
+BT /F2 11.5 Tf 46.00 552.00 Td (Balance summary) Tj ET
+BT /F1 7.5 Tf 47.00 522.00 Td (Opening balance) Tj ET
+BT /F1 7.5 Tf 225.06 522.00 Td (546.65) Tj ET
+46 514.20 118 0.8 re f
+164 514.20 85 0.8 re f
+BT /F1 7.5 Tf 47.00 499.50 Td (Money in) Tj ET
+BT /F1 7.5 Tf 218.81 499.50 Td (4 800.00) Tj ET
+46 491.70 118 0.8 re f
+164 491.70 85 0.8 re f
+BT /F1 7.5 Tf 47.00 477.00 Td (Money out) Tj ET
+BT /F1 7.5 Tf 214.23 477.00 Td (- 1 536.40) Tj ET
+46 469.20 118 0.8 re f
+164 469.20 85 0.8 re f
+BT /F1 7.5 Tf 47.00 454.50 Td (Closing balance) Tj ET
+BT /F1 7.5 Tf 218.81 454.50 Td (3 810.25) Tj ET
+BT /F1 6 Tf 46.00 434.00 Td (Your money is protected up to the legal limit.) Tj ET
+BT /F2 12 Tf 46.00 379.00 Td (Transactions from 1 to 31 March 2025) Tj ET
+0.93 g
+46 350.00 76 21 re f
+122 350.00 51 21 re f
+173 350.00 153 21 re f
+326 350.00 76 21 re f
+402 350.00 77 21 re f
+479 350.00 76 21 re f
+0 g
+BT /F2 8 Tf 48.00 355.00 Td (Date) Tj ET
+BT /F2 8 Tf 175.00 355.00 Td (Description) Tj ET
+BT /F2 8 Tf 367.00 355.00 Td (Money out) Tj ET
+BT /F2 8 Tf 443.00 355.00 Td (Money in) Tj ET
+BT /F2 8 Tf 520.00 355.00 Td (Balance) Tj ET
+BT /F1 7.5 Tf 48.00 335.00 Td (27 Mar 2025) Tj ET
+BT /F1 7.5 Tf 124.00 335.00 Td (TRF) Tj ET
+BT /F1 7.5 Tf 175.00 335.00 Td (To Anna Example) Tj ET
+BT /F1 6 Tf 175.00 324.00 Td (ID: 1111-aaaa) Tj ET
+BT /F1 7.5 Tf 371.81 335.00 Td (1 450.00) Tj ET
+BT /F1 7.5 Tf 477.00 335.00 Td () Tj ET
+BT /F1 7.5 Tf 524.81 335.00 Td (3 810.25) Tj ET
+46 318.20 76 0.8 re f
+122 318.20 51 0.8 re f
+173 318.20 153 0.8 re f
+326 318.20 76 0.8 re f
+402 318.20 77 0.8 re f
+479 318.20 76 0.8 re f
+BT /F1 7.5 Tf 48.00 304.00 Td (19 Mar 2025) Tj ET
+BT /F1 7.5 Tf 124.00 304.00 Td (CAR) Tj ET
+BT /F1 7.5 Tf 175.00 304.00 Td (Paper and toner) Tj ET
+BT /F1 6 Tf 175.00 293.00 Td (ID: 2222-bbbb) Tj ET
+BT /F1 7.5 Tf 382.24 304.00 Td (86.40) Tj ET
+BT /F1 7.5 Tf 477.00 304.00 Td () Tj ET
+BT /F1 7.5 Tf 524.81 304.00 Td (5 260.25) Tj ET
+46 287.20 76 0.8 re f
+122 287.20 51 0.8 re f
+173 287.20 153 0.8 re f
+326 287.20 76 0.8 re f
+402 287.20 77 0.8 re f
+479 287.20 76 0.8 re f
+BT /F1 7.5 Tf 48.00 273.00 Td (5 Mar 2025) Tj ET
+BT /F1 7.5 Tf 124.00 273.00 Td (TOP) Tj ET
+BT /F1 7.5 Tf 175.00 273.00 Td (From Contoso Ltd) Tj ET
+BT /F1 6 Tf 175.00 262.00 Td (ID: 3333-cccc) Tj ET
+BT /F1 7.5 Tf 401.00 273.00 Td () Tj ET
+BT /F1 7.5 Tf 447.81 273.00 Td (4 800.00) Tj ET
+BT /F1 7.5 Tf 524.81 273.00 Td (5 346.65) Tj ET
+46 256.20 76 0.8 re f
+122 256.20 51 0.8 re f
+173 256.20 153 0.8 re f
+326 256.20 76 0.8 re f
+402 256.20 77 0.8 re f
+479 256.20 76 0.8 re f
+BT /F1 6 Tf 72.00 70.00 Td (Report a lost or stolen card) Tj ET
+BT /F1 4.5 Tf 72.00 62.50 Td (+44 20 7946 0000) Tj ET
+BT /F1 6 Tf 72.00 55.50 Td (Get help directly in the app) Tj ET
+BT /F1 4.5 Tf 72.00 48.50 Td (Scan the code) Tj ET
+BT /F1 4.5 Tf 156.00 70.00 Td (Example Bank plc is authorised by an invented regulator and registered in an invented country. Its registered office is at) Tj ET
+BT /F1 4.5 Tf 156.00 64.20 Td (1 Sample Square, Exampletown, and its office hours are printed on the back of every card that the bank sends to customers.) Tj ET
+BT /F1 4.5 Tf 156.00 58.40 Td (Deposits are protected by a scheme with some exceptions, which the bank explains in a separate leaflet that is free in) Tj ET
+BT /F1 4.5 Tf 156.00 52.60 Td (every branch. If a payment is missing from this statement, write to the bank within thirteen months of the day on) Tj ET
+BT /F1 4.5 Tf 156.00 46.80 Td (which it was made. The bank will answer within fifteen working days.) Tj ET
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 5 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> >>
+endobj
+7 0 obj
+<< /Length 3919 >>
+stream
+BT /F2 20 Tf 356.00 780.00 Td (Account statement) Tj ET
+BT /F2 12 Tf 46.00 726.00 Td (NORTHWIND TRADING LTD) Tj ET
+BT /F1 7.5 Tf 46.00 713.00 Td (Flat 7, Mill House) Tj ET
+BT /F1 7.5 Tf 46.00 702.50 Td (12 Harbour Street) Tj ET
+BT /F1 7.5 Tf 46.00 692.00 Td (BS1 4XX) Tj ET
+BT /F1 7.5 Tf 46.00 681.50 Td (Bristol) Tj ET
+BT /F1 7.5 Tf 334.00 702.50 Td (Account name) Tj ET
+BT /F1 7.5 Tf 431.00 702.50 Td (Main) Tj ET
+BT /F1 7.5 Tf 334.00 690.50 Td (Currency) Tj ET
+BT /F1 7.5 Tf 431.00 690.50 Td (GBP) Tj ET
+BT /F1 7.5 Tf 334.00 678.50 Td (Type) Tj ET
+BT /F1 7.5 Tf 431.00 678.50 Td (Local) Tj ET
+BT /F1 7.5 Tf 334.00 666.50 Td (Account number) Tj ET
+BT /F1 7.5 Tf 431.00 666.50 Td (00012345) Tj ET
+BT /F1 7.5 Tf 334.00 654.50 Td (Sort code) Tj ET
+BT /F1 7.5 Tf 431.00 654.50 Td (00-00-00) Tj ET
+BT /F1 7.5 Tf 334.00 642.50 Td (Reference) Tj ET
+BT /F1 7.5 Tf 431.00 642.50 Td (NW-2) Tj ET
+BT /F2 11.5 Tf 46.00 552.00 Td (Balance summary) Tj ET
+BT /F1 7.5 Tf 47.00 522.00 Td (Opening balance) Tj ET
+BT /F1 7.5 Tf 218.81 522.00 Td (4 150.00) Tj ET
+46 514.20 118 0.8 re f
+164 514.20 85 0.8 re f
+BT /F1 7.5 Tf 47.00 499.50 Td (Money in) Tj ET
+BT /F1 7.5 Tf 218.81 499.50 Td (2 730.00) Tj ET
+46 491.70 118 0.8 re f
+164 491.70 85 0.8 re f
+BT /F1 7.5 Tf 47.00 477.00 Td (Money out) Tj ET
+BT /F1 7.5 Tf 220.48 477.00 Td (- 600.00) Tj ET
+46 469.20 118 0.8 re f
+164 469.20 85 0.8 re f
+BT /F1 7.5 Tf 47.00 454.50 Td (Closing balance) Tj ET
+BT /F1 7.5 Tf 218.81 454.50 Td (6 280.00) Tj ET
+BT /F1 6 Tf 46.00 434.00 Td (Your money is protected up to the legal limit.) Tj ET
+BT /F2 12 Tf 46.00 379.00 Td (Transactions from 1 to 31 March 2025) Tj ET
+0.93 g
+46 350.00 76 21 re f
+122 350.00 51 21 re f
+173 350.00 153 21 re f
+326 350.00 76 21 re f
+402 350.00 77 21 re f
+479 350.00 76 21 re f
+0 g
+BT /F2 8 Tf 48.00 355.00 Td (Date) Tj ET
+BT /F2 8 Tf 175.00 355.00 Td (Description) Tj ET
+BT /F2 8 Tf 367.00 355.00 Td (Money out) Tj ET
+BT /F2 8 Tf 443.00 355.00 Td (Money in) Tj ET
+BT /F2 8 Tf 520.00 355.00 Td (Balance) Tj ET
+BT /F1 7.5 Tf 48.00 335.00 Td (21 Mar 2025) Tj ET
+BT /F1 7.5 Tf 124.00 335.00 Td (TOP) Tj ET
+BT /F1 7.5 Tf 175.00 335.00 Td (From Fabrikam Ltd) Tj ET
+BT /F1 6 Tf 175.00 324.00 Td (ID: 4444-dddd) Tj ET
+BT /F1 7.5 Tf 401.00 335.00 Td () Tj ET
+BT /F1 7.5 Tf 447.81 335.00 Td (2 730.00) Tj ET
+BT /F1 7.5 Tf 524.81 335.00 Td (6 280.00) Tj ET
+46 318.20 76 0.8 re f
+122 318.20 51 0.8 re f
+173 318.20 153 0.8 re f
+326 318.20 76 0.8 re f
+402 318.20 77 0.8 re f
+479 318.20 76 0.8 re f
+BT /F1 7.5 Tf 48.00 304.00 Td (4 Mar 2025) Tj ET
+BT /F1 7.5 Tf 124.00 304.00 Td (TRF) Tj ET
+BT /F1 7.5 Tf 175.00 304.00 Td (To Anna Example) Tj ET
+BT /F1 6 Tf 175.00 293.00 Td (ID: 5555-eeee) Tj ET
+BT /F1 7.5 Tf 378.06 304.00 Td (600.00) Tj ET
+BT /F1 7.5 Tf 477.00 304.00 Td () Tj ET
+BT /F1 7.5 Tf 524.81 304.00 Td (3 550.00) Tj ET
+46 287.20 76 0.8 re f
+122 287.20 51 0.8 re f
+173 287.20 153 0.8 re f
+326 287.20 76 0.8 re f
+402 287.20 77 0.8 re f
+479 287.20 76 0.8 re f
+BT /F1 6 Tf 72.00 70.00 Td (Report a lost or stolen card) Tj ET
+BT /F1 4.5 Tf 72.00 62.50 Td (+44 20 7946 0000) Tj ET
+BT /F1 6 Tf 72.00 55.50 Td (Get help directly in the app) Tj ET
+BT /F1 4.5 Tf 72.00 48.50 Td (Scan the code) Tj ET
+BT /F1 4.5 Tf 156.00 70.00 Td (Example Bank plc is authorised by an invented regulator and registered in an invented country. Its registered office is at) Tj ET
+BT /F1 4.5 Tf 156.00 64.20 Td (1 Sample Square, Exampletown, and its office hours are printed on the back of every card that the bank sends to customers.) Tj ET
+BT /F1 4.5 Tf 156.00 58.40 Td (Deposits are protected by a scheme with some exceptions, which the bank explains in a separate leaflet that is free in) Tj ET
+BT /F1 4.5 Tf 156.00 52.60 Td (every branch. If a payment is missing from this statement, write to the bank within thirteen months of the day on) Tj ET
+BT /F1 4.5 Tf 156.00 46.80 Td (which it was made. The bank will answer within fifteen working days.) Tj ET
+endstream
+endobj
+8 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 7 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> >>
+endobj
+9 0 obj
+<< /Length 3887 >>
+stream
+BT /F2 20 Tf 356.00 780.00 Td (Account statement) Tj ET
+BT /F2 12 Tf 46.00 726.00 Td (NORTHWIND TRADING LTD) Tj ET
+BT /F1 7.5 Tf 46.00 713.00 Td (Flat 7, Mill House) Tj ET
+BT /F1 7.5 Tf 46.00 702.50 Td (12 Harbour Street) Tj ET
+BT /F1 7.5 Tf 46.00 692.00 Td (BS1 4XX) Tj ET
+BT /F1 7.5 Tf 46.00 681.50 Td (Bristol) Tj ET
+BT /F1 7.5 Tf 334.00 702.50 Td (Account name) Tj ET
+BT /F1 7.5 Tf 431.00 702.50 Td (Main) Tj ET
+BT /F1 7.5 Tf 334.00 690.50 Td (Currency) Tj ET
+BT /F1 7.5 Tf 431.00 690.50 Td (USD) Tj ET
+BT /F1 7.5 Tf 334.00 678.50 Td (Type) Tj ET
+BT /F1 7.5 Tf 431.00 678.50 Td (Local) Tj ET
+BT /F1 7.5 Tf 334.00 666.50 Td (Account number) Tj ET
+BT /F1 7.5 Tf 431.00 666.50 Td (00012345) Tj ET
+BT /F1 7.5 Tf 334.00 654.50 Td (Sort code) Tj ET
+BT /F1 7.5 Tf 431.00 654.50 Td (00-00-00) Tj ET
+BT /F1 7.5 Tf 334.00 642.50 Td (Reference) Tj ET
+BT /F1 7.5 Tf 431.00 642.50 Td (NW-3) Tj ET
+BT /F2 11.5 Tf 46.00 552.00 Td (Balance summary) Tj ET
+BT /F1 7.5 Tf 47.00 522.00 Td (Opening balance) Tj ET
+BT /F1 7.5 Tf 229.24 522.00 Td (75.60) Tj ET
+46 514.20 118 0.8 re f
+164 514.20 85 0.8 re f
+BT /F1 7.5 Tf 47.00 499.50 Td (Money in) Tj ET
+BT /F1 7.5 Tf 233.41 499.50 Td (0.00) Tj ET
+46 491.70 118 0.8 re f
+164 491.70 85 0.8 re f
+BT /F1 7.5 Tf 47.00 477.00 Td (Money out) Tj ET
+BT /F1 7.5 Tf 224.65 477.00 Td (- 23.50) Tj ET
+46 469.20 118 0.8 re f
+164 469.20 85 0.8 re f
+BT /F1 7.5 Tf 47.00 454.50 Td (Closing balance) Tj ET
+BT /F1 7.5 Tf 229.24 454.50 Td (52.10) Tj ET
+BT /F1 6 Tf 46.00 434.00 Td (Your money is protected up to the legal limit.) Tj ET
+BT /F2 12 Tf 46.00 379.00 Td (Transactions from 1 to 31 March 2025) Tj ET
+0.93 g
+46 350.00 76 21 re f
+122 350.00 51 21 re f
+173 350.00 153 21 re f
+326 350.00 76 21 re f
+402 350.00 77 21 re f
+479 350.00 76 21 re f
+0 g
+BT /F2 8 Tf 48.00 355.00 Td (Date) Tj ET
+BT /F2 8 Tf 175.00 355.00 Td (Description) Tj ET
+BT /F2 8 Tf 367.00 355.00 Td (Money out) Tj ET
+BT /F2 8 Tf 443.00 355.00 Td (Money in) Tj ET
+BT /F2 8 Tf 520.00 355.00 Td (Balance) Tj ET
+BT /F1 7.5 Tf 48.00 335.00 Td (12 Mar 2025) Tj ET
+BT /F1 7.5 Tf 124.00 335.00 Td (CAR) Tj ET
+BT /F1 7.5 Tf 175.00 335.00 Td (Web hosting) Tj ET
+BT /F1 6 Tf 175.00 324.00 Td (ID: 6666-ffff) Tj ET
+BT /F1 7.5 Tf 382.24 335.00 Td (14.30) Tj ET
+BT /F1 7.5 Tf 477.00 335.00 Td () Tj ET
+BT /F1 7.5 Tf 535.24 335.00 Td (52.10) Tj ET
+46 318.20 76 0.8 re f
+122 318.20 51 0.8 re f
+173 318.20 153 0.8 re f
+326 318.20 76 0.8 re f
+402 318.20 77 0.8 re f
+479 318.20 76 0.8 re f
+BT /F1 7.5 Tf 48.00 304.00 Td (3 Mar 2025) Tj ET
+BT /F1 7.5 Tf 124.00 304.00 Td (CAR) Tj ET
+BT /F1 7.5 Tf 175.00 304.00 Td (Domain name) Tj ET
+BT /F1 6 Tf 175.00 293.00 Td (ID: 7777-abcd) Tj ET
+BT /F1 7.5 Tf 386.40 304.00 Td (9.20) Tj ET
+BT /F1 7.5 Tf 477.00 304.00 Td () Tj ET
+BT /F1 7.5 Tf 535.24 304.00 Td (66.40) Tj ET
+46 287.20 76 0.8 re f
+122 287.20 51 0.8 re f
+173 287.20 153 0.8 re f
+326 287.20 76 0.8 re f
+402 287.20 77 0.8 re f
+479 287.20 76 0.8 re f
+BT /F1 6 Tf 72.00 70.00 Td (Report a lost or stolen card) Tj ET
+BT /F1 4.5 Tf 72.00 62.50 Td (+44 20 7946 0000) Tj ET
+BT /F1 6 Tf 72.00 55.50 Td (Get help directly in the app) Tj ET
+BT /F1 4.5 Tf 72.00 48.50 Td (Scan the code) Tj ET
+BT /F1 4.5 Tf 156.00 70.00 Td (Example Bank plc is authorised by an invented regulator and registered in an invented country. Its registered office is at) Tj ET
+BT /F1 4.5 Tf 156.00 64.20 Td (1 Sample Square, Exampletown, and its office hours are printed on the back of every card that the bank sends to customers.) Tj ET
+BT /F1 4.5 Tf 156.00 58.40 Td (Deposits are protected by a scheme with some exceptions, which the bank explains in a separate leaflet that is free in) Tj ET
+BT /F1 4.5 Tf 156.00 52.60 Td (every branch. If a payment is missing from this statement, write to the bank within thirteen months of the day on) Tj ET
+BT /F1 4.5 Tf 156.00 46.80 Td (which it was made. The bank will answer within fifteen working days.) Tj ET
+endstream
+endobj
+10 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 9 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> >>
+endobj
+xref
+0 11
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000128 00000 n 
+0000000198 00000 n 
+0000000273 00000 n 
+0000004715 00000 n 
+0000004851 00000 n 
+0000008822 00000 n 
+0000008958 00000 n 
+0000012897 00000 n 
+trailer
+<< /Size 11 /Root 1 0 R >>
+startxref
+13034
+%%EOF

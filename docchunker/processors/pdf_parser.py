@@ -30,6 +30,7 @@ from docchunker.processors.pdf_layout import (
     rarely_hyphenates,
     reading_regions,
     region_lines,
+    ruled_tables,
     same_paragraph,
     split_off_slanted,
     usual_leading,
@@ -139,7 +140,7 @@ class PdfParser:
         chars, slanted = split_off_slanted(without_doubles(chars))
         words = extract_words(chars, x_tolerance_ratio=0.15, return_chars=True)
         upright = [w for w in words if w["upright"]]
-        tables, in_tables = self._extract_tables(page.page_number, drawn_tables or [], upright, chars)
+        tables, in_tables = self._extract_tables(page.page_number, drawn_tables or [], upright, chars, strokes)
         regions = reading_regions([w for w in upright if id(w) not in in_tables])
         lines = [region_lines(region, number) for region in regions]
         for region in lines:
@@ -151,19 +152,26 @@ class PdfParser:
             "rotated": " ".join([*rotated, slanted]).strip(),
             "height": float(page.height),
             "unreadable": unreadable / max(len(chars), 1),
+            "sizes_in_tables": Counter(round(w["chars"][0]["size"] * 2) / 2 for w in upright if id(w) in in_tables
+                                       for _ in w["text"]),
             "words": len(words),
             "images": len(images),
             "failed": failed,
         }
 
     def _extract_tables(self, number: int, drawn: list[Any], words: list[dict[str, Any]],
-                        chars: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], set[int]]:
+                        chars: list[dict[str, Any]], strokes: list[dict[str, Any]],
+                        ) -> tuple[list[dict[str, Any]], set[int]]:
         """Tables with and without drawn borders, and which words are in them.
 
         Words inside a table area but outside every cell stay in the text.
         """
         tables: list[dict[str, Any]] = []
         used: set[int] = set()
+        drawn, ruled = self._ruled_tables(number, drawn, words, strokes)
+        for table in ruled:
+            used.update(id(word) for word in table.pop("words"))
+            tables.append(table)
         for table in drawn:
             places = [cell for row in table.rows for cell in row.cells]
             if places.count(None) > 0.8 * len(places):
@@ -182,6 +190,36 @@ class PdfParser:
             table["rows"] = [TableRow(row, number) for row in table["rows"]]
             tables.append(table)
         return tables, used
+
+    @staticmethod
+    def _ruled_tables(number: int, drawn: list[Any], words: list[dict[str, Any]], strokes: list[dict[str, Any]],
+                      ) -> tuple[list[Any], list[dict[str, Any]]]:
+        """Tables with lines between rows only, and the drawn tables that remain.
+
+        Often just the row of column names has a frame or a background, and is
+        found as a table of its own. It belongs to the rows below it.
+        """
+        frames = [t for t in drawn if len(t.rows) == 1 and None not in t.rows[0].cells]
+        names = [[t.bbox[1], t.bbox[3], *(c[0] for c in t.rows[0].cells), t.bbox[2]] for t in frames]
+        whole = [t.bbox for t in drawn if t not in frames]
+        free = [s for s in strokes if not any(
+            b[0] - 2 < s["x0"] and s["x1"] < b[2] + 2 and b[1] - 2 < s["top"] < b[3] + 2 for b in whole)]
+        in_whole = {id(w) for w in words for b in whole
+                    if b[0] <= (w["x0"] + w["x1"]) / 2 <= b[2] and b[1] <= (w["top"] + w["bottom"]) / 2 <= b[3]}
+        tables = ruled_tables([w for w in words if id(w) not in in_whole], free, names)
+        taken = [table.pop("names") for table in tables]
+        for table, head in zip(tables, taken):
+            if head is not None:
+                frame = next(t for t in frames if [t.bbox[1], t.bbox[3]] == head)
+                cells = [[w for w in words if c[0] <= (w["x0"] + w["x1"]) / 2 < c[2]
+                          and c[1] <= (w["top"] + w["bottom"]) / 2 <= c[3]] for c in frame.rows[0].cells]
+                table["rows"].insert(0, [" ".join(line.text for line in region_lines(cell, 0)) if cell else ""
+                                         for cell in cells])
+                table["words"] = [*table["words"], *(w for cell in cells for w in cell)]
+                table["bbox"] = (*frame.bbox[:2], *table["bbox"][2:])
+                table["header_rows"] = 1
+            table["rows"] = [TableRow(row, number) for row in table["rows"]]
+        return [t for t in drawn if [t.bbox[1], t.bbox[3]] not in taken], tables
 
     @staticmethod
     def _cell_texts(table: Any, chars: list[dict[str, Any]]) -> list[list[str]]:
@@ -257,7 +295,10 @@ class PdfParser:
         page furniture removed and what page breaks cut in two put together."""
         self._drop_repeated_lines(pages)
         all_lines = [line for page in pages for region in page["lines"] for line in region]
-        self._body_size = body_size(all_lines)
+        in_tables: Counter[float] = Counter()
+        for page in pages:
+            in_tables.update(page["sizes_in_tables"])
+        self._body_size = body_size(all_lines, in_tables)
         leading = usual_leading(all_lines)
         vocabulary = words_of(all_lines)
         self._keep_hyphens = rarely_hyphenates(all_lines)
@@ -312,13 +353,13 @@ class PdfParser:
     @staticmethod
     def _insert_table(items: list[_Item], table: dict[str, Any]) -> None:
         """Put a table between the paragraphs above and below it."""
-        x0, top, x1, _ = table["bbox"]
+        x0, top, x1, bottom = table["bbox"]
         for index, item in enumerate(items):
             if isinstance(item, Paragraph) and item.lines:
                 left = min(line.x0 for line in item.lines)
                 right = max(line.x1 for line in item.lines)
-                beside = min(right, x1) - max(left, x0) <= 0
                 position = item.top
+                beside = min(right, x1) - max(left, x0) <= 0 and position < bottom
             elif isinstance(item, dict):
                 beside, position = False, item["bbox"][1]
             else:
@@ -410,7 +451,9 @@ class PdfParser:
         level = 0
         for item in items:
             if isinstance(item, dict):
-                elements.append({**table_element(item["rows"], level), "page": item["rows"][0].page})
+                elements.append({
+                    **table_element(item["rows"], level, item.get("header_rows", 0), item.get("form", False)), "page": item["rows"][0].page,
+                })
                 continue
             page = {"page": item.lines[0].page + 1} if item.lines else {}
             if item.lines and self._is_heading(item):

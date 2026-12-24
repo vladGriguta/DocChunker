@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.2] - 2026-12-24
+
+Chunks of some PDF files change, so rebuild the index of your PDFs. Word files give the
+same chunks as before.
+
+### Fixed
+- One of two narrow letters was dropped in small print: "skills" became "skil s" and
+  "office" became "of ice".
+- Tables with lines between the rows only, as in web pages printed to PDF: bank statements,
+  invoices, reports. The row of column names was cut off from the rows, so an amount no
+  longer said whether it was paid or received.
+- Labels with their values beside an address or other text, such as "Currency" and "EUR",
+  came out as all labels and then all values. Now each label stays with its value.
+- A footer with two columns of different line spacing was read across both.
+- In files that are mostly tables, ordinary text could be taken for headings.
+- Phone numbers on their own line in a repeated footer were removed as page numbers.
+
 ## [0.5.1] - 2026-12-24
 
 The chunks are the same as in 0.5.0.

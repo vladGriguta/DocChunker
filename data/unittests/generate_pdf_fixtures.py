@@ -199,7 +199,97 @@ def scanned_page() -> Document:
     return doc
 
 
+def bank_statement() -> bytes:
+    """Three accounts of an invented company, one on each page.
+
+    Laid out like a web page printed to PDF: each table line is drawn cell by
+    cell, only the column names have a background, account details stand beside
+    an address, and a footer in small print has two columns. Drawn by hand,
+    because an office program does not make such files.
+    """
+    def show(x, y, text, size=7.5, font="F1", right=False):
+        if right:  # digits of Helvetica are 0.556 wide, spaces and dots 0.278
+            x -= size * sum(0.278 if c in " .," else 0.333 if c == "-" else 0.556 for c in text)
+        text = text.replace("\\", r"\\").replace("(", r"\(").replace(")", r"\)")
+        return f"BT /{font} {size} Tf {x:.2f} {842 - y:.2f} Td ({text}) Tj ET"
+
+    def cells(edges, y, height):
+        return [f"{a} {842 - y - height:.2f} {b - a} {height} re f" for a, b in zip(edges, edges[1:])]
+
+    def page(number, currency, rows, balance):
+        out = [show(356, 62, "Account statement", 20, "F2"), show(46, 116, "NORTHWIND TRADING LTD", 12, "F2")]
+        for y, text in zip((129, 139.5, 150, 160.5), ("Flat 7, Mill House", "12 Harbour Street", "BS1 4XX", "Bristol")):
+            out.append(show(46, y, text))
+        details = (("Account name", "Main"), ("Currency", currency), ("Type", "Local"), ("Account number", "00012345"),
+                   ("Sort code", "00-00-00"), ("Reference", f"NW-{number}"))
+        for i, (label, value) in enumerate(details):
+            out += [show(334, 139.5 + 12 * i, label), show(431, 139.5 + 12 * i, value)]
+        out.append(show(46, 290, "Balance summary", 11.5, "F2"))
+        for i, (label, value) in enumerate(zip(("Opening balance", "Money in", "Money out", "Closing balance"), balance)):
+            out += [show(47, 320 + 22.5 * i, label), show(248, 320 + 22.5 * i, value, right=True)]
+            if i < 3:
+                out += cells((46, 164, 249), 327 + 22.5 * i, 0.8)
+        out.append(show(46, 408, "Your money is protected up to the legal limit.", 6))
+        out.append(show(46, 463, "Transactions from 1 to 31 March 2025", 12, "F2"))
+        edges = (46, 122, 173, 326, 402, 479, 555)
+        out += ["0.93 g", *cells(edges, 471, 21), "0 g"]
+        for x, name, right in ((48, "Date", 0), (175, "Description", 0), (401, "Money out", 1), (477, "Money in", 1),
+                               (554, "Balance", 1)):
+            out.append(show(x - (34 if right else 0), 487, name, 8, "F2"))
+        y = 492
+        for date, kind, text, note, paid, received, left in rows:
+            out += [show(48, y + 15, date), show(124, y + 15, kind), show(175, y + 15, text),
+                    show(175, y + 26, note, 6), show(401, y + 15, paid, right=True),
+                    show(477, y + 15, received, right=True), show(554, y + 15, left, right=True)]
+            y += 31
+            out += cells(edges, y, 0.8)
+        for y, text, size in ((772, "Report a lost or stolen card", 6), (779.5, "+44 20 7946 0000", 4.5),
+                              (786.5, "Get help directly in the app", 6), (793.5, "Scan the code", 4.5)):
+            out.append(show(72, y, text, size))
+        legal = ("Example Bank plc is authorised by an invented regulator and registered in an invented country. Its "
+                 "registered office is at", "1 Sample Square, Exampletown, and its office hours are printed on the back "
+                 "of every card that the bank sends to customers.", "Deposits are protected by a scheme with some "
+                 "exceptions, which the bank explains in a separate leaflet that is free in", "every branch. If a "
+                 "payment is missing from this statement, write to the bank within thirteen months of the day on",
+                 "which it was made. The bank will answer within fifteen working days.")
+        out += [show(156, 772 + 5.8 * i, text, 4.5) for i, text in enumerate(legal)]
+        return "\n".join(out)
+
+    pages = [
+        page(1, "EUR", [
+            ("27 Mar 2025", "TRF", "To Anna Example", "ID: 1111-aaaa", "1 450.00", "", "3 810.25"),
+            ("19 Mar 2025", "CAR", "Paper and toner", "ID: 2222-bbbb", "86.40", "", "5 260.25"),
+            ("5 Mar 2025", "TOP", "From Contoso Ltd", "ID: 3333-cccc", "", "4 800.00", "5 346.65"),
+        ], ("546.65", "4 800.00", "- 1 536.40", "3 810.25")),
+        page(2, "GBP", [
+            ("21 Mar 2025", "TOP", "From Fabrikam Ltd", "ID: 4444-dddd", "", "2 730.00", "6 280.00"),
+            ("4 Mar 2025", "TRF", "To Anna Example", "ID: 5555-eeee", "600.00", "", "3 550.00"),
+        ], ("4 150.00", "2 730.00", "- 600.00", "6 280.00")),
+        page(3, "USD", [
+            ("12 Mar 2025", "CAR", "Web hosting", "ID: 6666-ffff", "14.30", "", "52.10"),
+            ("3 Mar 2025", "CAR", "Domain name", "ID: 7777-abcd", "9.20", "", "66.40"),
+        ], ("75.60", "0.00", "- 23.50", "52.10")),
+    ]
+    objects = ["<< /Type /Catalog /Pages 2 0 R >>", "",
+               "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+               "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>"]
+    for content in pages:
+        objects.append(f"<< /Length {len(content)} >>\nstream\n{content}\nendstream")
+        objects.append(f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents {len(objects)} 0 R "
+                       "/Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> >>")
+    objects[1] = f"<< /Type /Pages /Count {len(pages)} /Kids [{' '.join(f'{6 + 2 * i} 0 R' for i in range(len(pages)))}] >>"
+    pdf, offsets = "%PDF-1.4\n", []
+    for number, body in enumerate(objects, 1):
+        offsets.append(len(pdf))
+        pdf += f"{number} 0 obj\n{body}\nendobj\n"
+    start = len(pdf)
+    pdf += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n" + "".join(f"{o:010d} 00000 n \n" for o in offsets)
+    pdf += f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{start}\n%%EOF\n"
+    return pdf.encode("latin-1")
+
+
 def main() -> None:
+    (OUTPUT_DIR / "layout_statement.pdf").write_bytes(bank_statement())
     with tempfile.TemporaryDirectory() as folder:
         for name, build in (("layout_two_columns", two_columns), ("layout_long_table", long_table),
                             ("layout_running_text", running_text), ("layout_merged_cells", merged_cells),

@@ -88,10 +88,19 @@ def _weighted(lines: list[Line]) -> Counter[float]:
     return counts
 
 
-def body_size(lines: list[Line]) -> float:
-    """The font size most of the text is set in."""
+def body_size(lines: list[Line], in_tables: Counter[float] | None = None) -> float:
+    """The font size most of the text is set in.
+
+    ``in_tables`` adds the letters of tables. Statements and invoices have most
+    of their text there, and small print would win otherwise.
+    """
     counts = _weighted(lines)
-    return counts.most_common(1)[0][0] if counts else 12.0
+    size = counts.most_common(1)[0][0] if counts else 12.0
+    if in_tables:
+        counts.update(in_tables)
+        often = 0.6 * max(counts.values())
+        size = max([size, *(s for s in in_tables if counts[s] >= often)])
+    return size
 
 
 # ----------------------------------------------------------------------
@@ -99,15 +108,25 @@ def body_size(lines: list[Line]) -> float:
 # ----------------------------------------------------------------------
 
 def without_doubles(chars: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Drops letters drawn twice at almost the same place to look bold."""
-    seen: set[tuple[str, int, int]] = set()
+    """Drops letters drawn twice at almost the same place to look bold.
+
+    In small print the two letters of "office" are only a point apart, so what
+    counts is how much of the letter is covered.
+    """
+    seen: dict[tuple[str, int, int], list[tuple[float, float]]] = {}
     kept = []
     for char in chars:
-        x, y = round(char["x0"]), round(char["top"])
+        left, top = char["x0"], char["top"]
+        x, y = round(left), round(top)
         if char["text"].strip():
-            if any((char["text"], x + dx, y + dy) in seen for dx in (0, -1, 1) for dy in (0, -1, 1)):
+            near = 2.0
+            if char["text"].isalnum() and char["x1"] > left:
+                near = min(1.5, 0.5 * (char["x1"] - left))
+            if any(abs(left - a) < near and abs(top - b) < 2
+                   for dx in (0, -1, 1, -2, 2) for dy in (0, -1, 1, -2, 2)
+                   for a, b in seen.get((char["text"], x + dx, y + dy), ())):
                 continue
-            seen.add((char["text"], x, y))
+            seen.setdefault((char["text"], x, y), []).append((left, top))
         kept.append(char)
     return kept
 
@@ -280,6 +299,24 @@ def _are_labels(rows: list[list[dict[str, Any]]], gutter: float) -> bool:
     return sum(c.islower() for c in starts) < 0.15 * len(starts)
 
 
+def _is_own_column(rows: list[list[dict[str, Any]]], gutter: float) -> bool:
+    """Whether the lines on the left are spaced on their own, not set beside
+    lines on the right as labels are."""
+    words = [w for row in rows for w in row]
+    texts = [[w for w in row if w["x1"] < gutter] for row in rows]
+    several = [sum(any(c.isalpha() for c in w["text"]) for w in line) > 1 for line in texts if line]
+    if sum(several) < 0.5 * len(several):
+        return False  # numbers, or labels of one word
+    rights = [w["bottom"] for w in words if w["x0"] > gutter]
+    lefts = {round(w["bottom"], 1): w for w in words if w["x1"] < gutter}
+    if len(lefts) < 3 or not rights:
+        return False
+    beside = [w for w in lefts.values() if min(rights) - 2 < w["bottom"] < max(rights) + 2]
+    offsets = [min((bottom - w["bottom"] for bottom in rights), key=abs) for w in beside]
+    heights = [w["bottom"] - w["top"] for w in beside]
+    return len(offsets) >= 3 and max(offsets) - min(offsets) > 0.35 * max(heights)
+
+
 def _find_gutter(rows: list[list[dict[str, Any]]]) -> float | None:
     """The x position between two text columns, or None.
 
@@ -320,11 +357,12 @@ def _find_gutter(rows: list[list[dict[str, Any]]]) -> float | None:
             lefts.append(before[-1]["x1"] - before[0]["x0"])
         if after:
             rights.append(after[-1]["x1"] - after[0]["x0"])
-    if gutter < left + 0.4 * width and _are_labels(rows, gutter):
+    own = gutter < left + 0.4 * width and _is_own_column(rows, gutter)
+    if gutter < left + 0.4 * width and not own and _are_labels(rows, gutter):
         return None
     for widths in (lefts, rights):
         if not widths or sorted(widths)[len(widths) // 2] < 0.6 * max(widths) \
-                or max(widths) < 0.2 * width:
+                or max(widths) < (0.1 if own else 0.2) * width:
             return None
     return gutter
 
@@ -352,6 +390,39 @@ def rarely_hyphenates(lines: list[Line]) -> bool:
     return len(full) >= 25 and ends < 0.05 * len(full)
 
 
+def _regions_by_part(rows: list[list[dict[str, Any]]]) -> list[list[dict[str, Any]]]:
+    """Regions of a page of which only a part has columns, such as its footer.
+
+    The parts are what wide empty strips across the page separate. Nothing is
+    returned when none of them has columns.
+    """
+    parts = [[rows[0]]]
+    for above, row in zip(rows, rows[1:]):
+        height = max(w["bottom"] - w["top"] for w in row)
+        apart = min(w["top"] for w in row) - max(w["bottom"] for w in above) > 2.5 * height
+        if apart:
+            parts.append([row])
+        else:
+            parts[-1].append(row)
+
+    def has_columns(part: list[list[dict[str, Any]]]) -> bool:
+        gutter = _find_gutter(part) if len(part) >= 5 else None
+        if gutter is None:
+            return False
+        left = [sum(w["x1"] < gutter for w in row) for row in part]
+        right = [sum(w["x0"] > gutter for w in row) for row in part]
+        # Running text on both sides, not a list of codes.
+        return all(sum(side) >= 2.5 * sum(map(bool, side)) for side in (left, right))
+
+    if len(parts) < 2 or not any(map(has_columns, parts)):
+        return []
+    regions = []
+    for part in parts:
+        members = [w for row in part for w in row]
+        regions += reading_regions(members) if has_columns(part) else [members]
+    return regions
+
+
 def reading_regions(words: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
     """Words split into regions that are read one after the other."""
     if not words:
@@ -359,7 +430,7 @@ def reading_regions(words: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
     rows = _rows(words)
     gutter = _find_gutter(rows) if len(rows) >= 3 else None
     if gutter is None:
-        return [words]
+        return _regions_by_part(rows) or [words]
     regions: list[list[dict[str, Any]]] = []
     left: list[dict[str, Any]] = []
     right: list[dict[str, Any]] = []
@@ -384,6 +455,150 @@ def reading_regions(words: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
     if across:
         regions.append(across)
     return regions
+
+
+# ----------------------------------------------------------------------
+# Tables with lines between the rows only
+# ----------------------------------------------------------------------
+
+@dataclass
+class _Rule:
+    """A line across a table, drawn cell by cell: where it is and is cut."""
+    y: float
+    edges: list[float]
+
+
+def _underlines(stroke: dict[str, Any], words: list[dict[str, Any]]) -> bool:
+    """Whether a line belongs to the text on it: right below, and as long."""
+    on_it = [w for w in words if w["x0"] > stroke["x0"] - 2 and w["x1"] < stroke["x1"] + 2 and
+             -0.35 < (stroke["top"] - w["bottom"]) / max(w["bottom"] - w["top"], 1) < 0.2]
+    return bool(on_it) and max(w["x1"] for w in on_it) - min(w["x0"] for w in on_it) \
+        > 0.85 * (stroke["x1"] - stroke["x0"])
+
+
+def _rules(strokes: list[dict[str, Any]], words: list[dict[str, Any]]) -> list[_Rule]:
+    """Horizontal lines made of pieces that touch each other, top to bottom."""
+    flat = [s for s in strokes if s["bottom"] - s["top"] < 2 and s["x1"] - s["x0"] > 4]
+    if len(flat) > 5000:
+        return []  # a map or a technical drawing
+    flat = sorted((s for s in flat if not _underlines(s, words)), key=lambda s: s["top"])
+    levels: list[list[dict[str, Any]]] = []
+    for stroke in flat:
+        if levels and stroke["top"] - levels[-1][0]["top"] < 1.5:
+            levels[-1].append(stroke)
+        else:
+            levels.append([stroke])
+    rules = []
+    for level in levels:
+        edges: list[float] = []
+        for stroke in sorted(level, key=lambda s: (s["x0"], s["x1"])):
+            if edges and abs(stroke["x0"] - edges[-1]) < 1.5:
+                edges.append(stroke["x1"])
+            elif not edges or stroke["x0"] > edges[-1]:
+                if edges:
+                    rules.append(_Rule(level[0]["top"], edges))
+                edges = [stroke["x0"], stroke["x1"]]
+        rules.append(_Rule(level[0]["top"], edges))
+    return rules
+
+
+def _same_edges(a: list[float], b: list[float]) -> bool:
+    return len(a) == len(b) and all(abs(x - y) < 2 for x, y in zip(a, b))
+
+
+def _crosses(words: list[dict[str, Any]], edges: list[float]) -> bool:
+    return any(w["x0"] < edge - 1 and w["x1"] > edge + 1 for w in words for edge in edges[1:-1])
+
+
+def _row_beyond(words: list[dict[str, Any]], edges: list[float], y: float, reach: float,
+                up: bool) -> list[dict[str, Any]]:
+    """Words of the first or last row, which has no line on its far side."""
+    near = [w for w in words if (y - reach < w["top"] and w["bottom"] < y + 1.5 if up
+                                 else y - 0.5 < w["top"] and w["bottom"] < y + reach)]
+    lines = _rows(near)
+    if up:
+        lines.reverse()
+    found: list[list[dict[str, Any]]] = []
+    for line in lines:
+        if found:
+            above, below = (line, found[-1]) if up else (found[-1], line)
+            gap = min(w["top"] for w in below) - max(w["bottom"] for w in above)
+            if gap > 0.8 * (line[0]["bottom"] - line[0]["top"]):
+                break
+        if _crosses(line, edges):
+            break
+        found.append(line)
+    columns = list(zip(edges, edges[1:]))
+    members = [w for line in found for w in line]
+    filled = sum(any(a <= (w["x0"] + w["x1"]) / 2 < b for w in members) for a, b in columns)
+    return members if filled >= 2 else []
+
+
+def ruled_tables(words: list[dict[str, Any]], strokes: list[dict[str, Any]],
+                 names: list[list[float]]) -> list[dict[str, Any]]:
+    """Tables with a line under each row and none between the columns.
+
+    Web pages printed to PDF look like this: invoices, statements, reports. The
+    line is drawn for each cell, so its pieces show where the columns are.
+    ``names`` holds what is known about rows of column names with a frame or a
+    background: their top, their bottom and the edges of their cells.
+    """
+    groups: list[list[_Rule]] = []
+    for rule in _rules(strokes, words):
+        for group in groups:
+            if _same_edges(group[-1].edges, rule.edges):
+                group.append(rule)
+                break
+        else:
+            groups.append([rule])
+
+    tables = []
+    for group in groups:
+        edges = group[0].edges
+        if len(edges) < 3 or len(group) < 2:
+            continue
+        inside = [w for w in words if edges[0] - 2 < w["x0"] and w["x1"] < edges[-1] + 2]
+        head = next(([y0, y1] for y0, y1, *cells in names
+                     if _same_edges(cells, edges) and -2 < group[0].y - y1 < 120), None)
+        levels = [rule.y for rule in group]
+        if head is not None and levels[0] - head[1] > 3:
+            levels.insert(0, head[1])
+        bands = []
+        for top, bottom in zip(levels, levels[1:]):
+            if bottom - top > 3:
+                bands.append([w for w in inside if top - 1 <= (w["top"] + w["bottom"]) / 2 < bottom + 1])
+        # Text across the columns, or none at all, is not a row: another table
+        # with the same columns may start below it.
+        if any(not band or _crosses(band, edges) for band in bands):
+            continue
+        members = {id(w) for w in inside}
+        if any(id(w) not in members and levels[0] < (w["top"] + w["bottom"]) / 2 < levels[-1]
+               and w["x0"] < edges[-1] - 2 and w["x1"] > edges[0] + 2 for w in words):
+            continue  # text sticks out of it
+        reach = 1.3 * sorted(b - a for a, b in zip(levels, levels[1:]))[(len(levels) - 1) // 2]
+        first = [] if head else _row_beyond(inside, edges, levels[0], reach, up=True)
+        last = _row_beyond(inside, edges, levels[-1], reach, up=False)
+        bands = [band for band in (first, *bands, last) if band]
+        columns = list(zip(edges, edges[1:]))
+        rows = []
+        for band in bands:
+            row = [""] * len(columns)
+            for line in _cells(_rows(band), columns):
+                row = [join_lines(a, b) if a and b else a or b for a, b in zip(row, line)]
+            rows.append(row)
+        if len(rows) < 2 or sum(sum(map(bool, row)) > 1 for row in rows) < 0.7 * len(rows):
+            continue
+        found = [w for band in bands for w in band]
+        if sum(w["text"].strip(".…·") == "" for w in found) > 0.3 * len(found):
+            continue  # a table of contents, with dots up to the page number
+        tables.append({
+            "bbox": (edges[0], min(w["top"] for w in found), edges[-1], max(w["bottom"] for w in found)),
+            "rows": rows,
+            "columns": len(columns),
+            "words": found,
+            "names": head,
+        })
+    return tables
 
 
 # ----------------------------------------------------------------------
@@ -457,6 +672,42 @@ def _band_rows(band: list[list[dict[str, Any]]], columns: list[tuple[float, floa
     return rows
 
 
+def _form_beside_text(rows: list[list[dict[str, Any]]], gutter: float) -> dict[str, Any] | None:
+    """Labels with their values, to the right of text they do not belong to.
+
+    An address on the left and "IBAN", "Currency" on the right are not three
+    columns of a table. Lines that have only one of the two sides, or do not
+    stand at the same height, give them away, while every line on the right has
+    both a label and a value.
+    """
+    columns = _intervals(rows, gutter)
+    if len(columns) != 3:
+        return None
+    lines = _cells(rows, columns)
+    form = [i for i, cells in enumerate(lines) if cells[1] or cells[2]]
+    if len(form) < 4 or not all(lines[i][1] and lines[i][2] for i in form):
+        return None
+    only_text = sum(bool(cells[0]) and not cells[1] for cells in lines)
+    only_form = sum(not cells[0] for cells in lines)
+    if only_form < 2 or sum(bool(cells[0]) for cells in lines) < 2:
+        return None
+    steps = [row[0]["bottom"] - row[-1]["bottom"] for row, cells in zip(rows, lines) if cells[0] and cells[2]]
+    height = rows[0][0]["bottom"] - rows[0][0]["top"]
+    if only_text < 1 and (not steps or max(steps) - min(steps) < 0.2 * height):
+        return None
+    if columns[1][0] - columns[0][1] < 2 * (columns[2][0] - columns[1][1]):
+        return None
+    members = [w for row in rows for w in row if w["x0"] >= columns[1][0]]
+    return {
+        "bbox": (columns[1][0], min(w["top"] for w in members), columns[2][1], max(w["bottom"] for w in members)),
+        "starts": [columns[1][0], columns[2][0]],
+        "rows": [lines[i][1:] for i in form],
+        "columns": 2,
+        "words": members,
+        "form": True,
+    }
+
+
 def open_tables(words: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Tables that are laid out with white space only.
 
@@ -492,6 +743,10 @@ def open_tables(words: list[dict[str, Any]]) -> list[dict[str, Any]]:
             run.pop()  # a line of text right under the table
         lines_of_run = [row for band in run for row in band]
         columns = _intervals(lines_of_run, gutter)
+        form = _form_beside_text(lines_of_run, gutter)
+        if form is not None:
+            tables.append(form)
+            continue
         texts = [row for band in run for row in _band_rows(band, columns)]
         compact = len(texts) > len(run)
         filled = [sum(map(bool, cells)) for cells in texts]
@@ -627,4 +882,6 @@ def goes_on(paragraph: Paragraph, following: Paragraph) -> bool:
         return False
     if first.text[:1].islower():
         return True
+    if last.page == first.page and first.top - last.bottom > 2 * last.size:
+        return False  # further down the page, not at the top of the next column
     return last.is_full and not _SENTENCE_END.search(last.text)

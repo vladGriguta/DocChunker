@@ -36,7 +36,10 @@ _KINDS = (
     ("year", re.compile(r"(19|20)\d\d")),
     ("date", re.compile(r"\d{1,4}[./-]\d{1,2}[./-]\d{1,4}")),
     ("range", re.compile(r"[\d.,]+\s?[-–]\s?[\d.,]+\s?%?")),
-    ("number", re.compile(r"[-+]?[€$£]?\s?\d[\d\s.,]*\s?(%|€|\$|£|lei|ron|eur|euro|usd|gbp|kg|m2|mp)?", re.IGNORECASE)),
+    ("number", re.compile(r"[-+]?\s?[€$£]?\s?\d[\d\s.,]*\s?(%|€|\$|£|lei|ron|eur|euro|usd|gbp|kg|m2|mp)?", re.IGNORECASE)),
+    # "Card payments - €48.50": the name and the value in one cell
+    ("text with amount", re.compile(
+        r"\D.*\s[-+]?\s?[€$£]?\d[\d\s.,]*[.,]\d\d\s?(€|\$|£|lei|ron|eur|euro|usd|gbp)?", re.IGNORECASE)),
 )
 
 
@@ -58,13 +61,15 @@ def _has_column_names(rows: list[list[str]]) -> bool:
     return True
 
 
-def table_element(rows: list[list[str]], level: int, header_rows: int = 0) -> dict[str, Any]:
+def table_element(rows: list[list[str]], level: int, header_rows: int = 0,
+                  form: bool = False) -> dict[str, Any]:
     """A table as a document element.
 
     Args:
         rows: Cell texts by row, all rows equally long.
         level: Level of the heading above the table.
         header_rows: How many of the first rows the file marks as header.
+        form: Whether each row is a label and its value, without column names.
     """
     count, columns = len(rows), max(len(row) for row in rows)
     title = ""
@@ -75,11 +80,14 @@ def table_element(rows: list[list[str]], level: int, header_rows: int = 0) -> di
         title, rows = rows[0][0], rows[1:]
         header_rows -= 1
 
-    if columns == 2 and header_rows < 1 and \
+    header: list[str]
+    if form:
+        rows, header = [[f"{row[0].rstrip().rstrip(':')}: {row[1]}"] for row in rows], []
+    elif columns == 2 and header_rows < 1 and \
             sum(row[0].rstrip().endswith(":") for row in rows) >= max(2, len(rows) / 2):
         # A form: "Name:" on the left, the value on the right.
         rows = [[" ".join(cell for cell in row if cell)] for row in rows]
-        header: list[str] = []
+        header = []
     elif columns > 1 and 1 < header_rows < len(rows):
         # "Price" above "net" and "gross" gives "Price net" and "Price gross".
         header = [" ".join(dict.fromkeys(filter(None, names))) for names in zip(*rows[:header_rows])]
