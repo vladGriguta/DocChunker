@@ -29,8 +29,9 @@ _AFTER_ORDINAL = frozenset("""
     jahrhundert quartal halbjahr ausgabe teil senat kammer
 """.split())
 
-#: "Page 3 of 12" and the like, in a few languages.
-PAGE_NUMBER = re.compile(r"^(?:page|pagina|pag|seite|p|of|din|von|de|sur|str|\W|\d)+$", re.IGNORECASE)
+#: "Page 3 of 12" and the like, in a few languages, but not a phone number.
+PAGE_NUMBER = re.compile(
+    r"^(?!\(?[+0](?:[\s()-]*\d){8})(?:page|pagina|pag|seite|p|of|din|von|de|sur|str|\W|\d)+$", re.IGNORECASE)
 
 _POSSIBLE_END = re.compile(r"[.!?…][\"'”’»)\]]*\s+|\n+")
 _CLAUSE_END = re.compile(r"[;:,]\s+|\s[–-]\s+")

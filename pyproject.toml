@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "docchunker"
-version = "0.5.1"
+version = "0.5.2"
 description = "Document chunking library for RAG: splits DOCX and PDF files and keeps table headers, clause numbers, footnotes and headings"
 keywords = [
     "chunking", "document chunking", "text splitter", "rag", "retrieval-augmented generation",
