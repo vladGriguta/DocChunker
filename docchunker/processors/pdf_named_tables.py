@@ -338,7 +338,10 @@ def _table(lines: list[list[Word]], start: int, first: int, strokes: list[Stroke
                 break  # a total
             if not begins:
                 title = len(filled) == 1 and filled[0] == 0 and gap > 0.6 * height
-                if not records and not before or number > first and gap > 2.5 * height or title or line[-1]["x1"] > spans[-1][1] + 4 * height \
+                # Not a part of the last row, such as the footer: it starts at the
+                # side like a row, and stands as far away as one.
+                apart = bool(cells[0]) and usual > 0.8 * height and gap > 0.9 * usual
+                if apart or not records and not before or number > first and gap > 2.5 * height or title or line[-1]["x1"] > spans[-1][1] + 4 * height \
                         or own & values and len(filled) > 1:
                     break
         if begins or not records:

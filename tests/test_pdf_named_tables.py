@@ -139,3 +139,11 @@ def test_group_named_only_on_its_first_row(text_of):
             y += 13
     text = text_of(cells)
     assert "Emotion: (Prevalent) | Effect: E | d.f.: 3 | p: <.03 | z-value: -.417" in text
+
+
+def test_footer_is_not_a_part_of_the_last_row(text_of):
+    rows = [cell for n, y in enumerate((720, 745, 770, 795), 1)
+            for cell in ((50, y, str(n)), (90, y, f"Garden chair {n}"), (-330, y, f"{n} pcs"), (-420, y, "20.00"),
+                         (-520, y, f"{n * 20}.00"))]
+    text = text_of([*names_at(700), *rows, (50, 820, "Made up Ltd, Hollins Green", 7), (-520, 820, "Page 1 of 1", 7)])
+    assert "Pos: 4 | Description: Garden chair 4 | Quantity: 4 pcs | Price each: 20.00 | Amount: 80.00\n" in text + "\n"

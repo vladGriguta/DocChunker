@@ -16,6 +16,7 @@ the backtest that no rule was written for, 86% of the values stand in one row wi
   for names, so rows of column names above them were read as data.
 - PDF tables without lines where a group is named only on its first row: the rows of the group
   were put into one, or lost their column names.
+- The footer of a page was read as a part of the last row of a PDF table that reaches down to it.
 
 ## [0.5.7] - 2026-12-25
 
