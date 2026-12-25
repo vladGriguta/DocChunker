@@ -96,28 +96,28 @@ DocChunker 0.5.3 was run here, and it gives the same figures as 0.5.0 in section
 
 `backtest.py` runs over 513 openly licensed PDFs with 10,636 known answers, on your own machine. It is the test that every PDF rule has to pass: a rule stays only when it helps documents from more than one source.
 
-Run on 25 December 2026 with DocChunker 0.5.6 and 0.5.7, Docling 2.159.2 (without OCR, as scans are left out) and LangChain. "Together" means that a value stands in one record with what names its row. "Named" means that the record also has the name of its column. Each document weighs the same.
+Run on 25 December 2026 with DocChunker 0.5.6 and 0.5.8, Docling 2.159.2 (without OCR, as scans are left out) and LangChain. "Together" means that a value stands in one record with what names its row. "Named" means that the record also has the name of its column. Each document weighs the same.
 
-| | | DocChunker 0.5.6 | DocChunker 0.5.7 | Docling | LangChain |
+| | | DocChunker 0.5.6 | DocChunker 0.5.8 | Docling | LangChain |
 |---|---|---|---|---|---|
 | Invoices (ZUGFeRD corpus, 111 files) | together | 78.8% | 95.3% | 71.5% | 31.3% |
 | | named | 37.4% | 88.2% | 63.1% | 0% |
 | | blind, together | 79.5% | 89.8% | 57.8% | 20.2% |
 | | blind, named | 17.6% | 56.9% | 54.0% | 0% |
-| Government reports (ICDAR 2013, 65 files) | together | 90.9% | 95.3% | 82.6% | 86.2% |
+| Government reports (ICDAR 2013, 65 files) | together | 90.9% | 95.4% | 82.6% | 86.2% |
 | | named | 66.0% | 73.9% | 76.2% | 0% |
-| | blind, together | 83.2% | 87.1% | 82.0% | 84.0% |
+| | blind, together | 83.2% | 87.4% | 82.0% | 84.0% |
 | | blind, named | 80.1% | 79.1% | 78.3% | 0% |
-| Tables from the web (olmOCR-bench, 160 files) | together | 76.5% | 80.7% | 71.9% | 84.4% |
+| Tables from the web (olmOCR-bench, 160 files) | together | 76.5% | 80.5% | 71.9% | 84.4% |
 | | named | 50.3% | 57.6% | 48.0% | 0% |
-| | blind, together | 79.6% | 81.4% | 58.5% | 82.5% |
-| | blind, named | 47.6% | 42.3% | 36.9% | 0% |
-| Reading order in columns (olmOCR-bench, 177 files) | in order | 80.9% | 82.7% | 90.1% | 90.4% |
+| | blind, together | 79.6% | 86.2% | 58.5% | 82.5% |
+| | blind, named | 47.6% | 49.4% | 36.9% | 0% |
+| Reading order in columns (olmOCR-bench, 177 files) | in order | 80.9% | 83.0% | 90.1% | 90.4% |
 | | blind, in order | 85.0% | 85.0% | 93.5% | 95.3% |
 
-- "Blind" is about a third of the documents. Their failures are never shown, so no rule was written for them. The other lines are the documents that 0.5.7 was improved on, which is a home advantage over the other tools.
+- "Blind" is about a third of the documents. Their failures are never shown, so no rule was written for them, but their totals are seen after every change. The other lines are the documents that 0.5.7 and 0.5.8 were improved on, which is a home advantage over the other tools.
 - LangChain keeps lines of text as they are. A row that fits on one line stays together, but column names are not repeated, so "named" is 0% by design.
-- DocChunker is behind in reading order on pages with several columns, mostly patents and magazines, and 0.5.7 gives fewer values their column name on the blind web pages than 0.5.6.
+- DocChunker is behind in reading order on pages with several columns, mostly patents and magazines.
 - The invoices come from few programs, so many of them look alike.
 
 ## Repeat them

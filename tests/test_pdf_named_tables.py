@@ -127,3 +127,23 @@ def test_columns_of_text_are_not_a_table(text_of):
     lines = ["the harbour was quiet", "that morning and only", "a few boats had left", "before the fog came in"]
     text = text_of([(x, 100 + 12 * i, line) for x in (50, 230, 410) for i, line in enumerate(lines)])
     assert "|" not in text and "harbour was quiet:" not in text
+
+
+def test_group_named_only_on_its_first_row(text_of):
+    cells = [(x, 100, name) for x, name in ((50, "Emotion"), (170, "Effect"), (270, "d.f."), (350, "p"), (430, "z-value"))]
+    y = 120
+    for group in ("Sequential", "Prevalent", "Inverse"):
+        cells.append((50, y, group))
+        for n, effect in enumerate(("A", "P", "E", "A x P")):
+            cells += [(170, y, effect), (270, y, str(n + 1)), (350, y, f"<.0{n + 1}"), (430, y, f"-.{n + 2}17")]
+            y += 13
+    text = text_of(cells)
+    assert "Emotion: (Prevalent) | Effect: E | d.f.: 3 | p: <.03 | z-value: -.417" in text
+
+
+def test_footer_is_not_a_part_of_the_last_row(text_of):
+    rows = [cell for n, y in enumerate((720, 745, 770, 795), 1)
+            for cell in ((50, y, str(n)), (90, y, f"Garden chair {n}"), (-330, y, f"{n} pcs"), (-420, y, "20.00"),
+                         (-520, y, f"{n * 20}.00"))]
+    text = text_of([*names_at(700), *rows, (50, 820, "Made up Ltd, Hollins Green", 7), (-520, 820, "Page 1 of 1", 7)])
+    assert "Pos: 4 | Description: Garden chair 4 | Quantity: 4 pcs | Price each: 20.00 | Amount: 80.00\n" in text + "\n"
