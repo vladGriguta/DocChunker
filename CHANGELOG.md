@@ -5,7 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.5.8] - 2026-12-25
+
+This release is about tables in papers, reports and web pages saved as PDF. On the 56 web tables of
+the backtest that no rule was written for, 86% of the values stand in one row with their name (0.5.7:
+81%) and 49% also have their column name (42%).
 
 ### Fixed
 - Numbers as papers write them, such as "<0.001", "4.79±0.37", "0.35**" and "(1.68, 4.72)", were taken
