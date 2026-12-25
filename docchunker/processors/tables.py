@@ -36,15 +36,20 @@ _KINDS = (
     ("year", re.compile(r"(19|20)\d\d(\s?[-–/]\s?((19|20)?\d\d))?")),
     ("date", re.compile(r"\d{1,4}[./-]\d{1,2}[./-]\d{1,4}")),
     ("range", re.compile(r"[\d.,]+\s?[-–]\s?[\d.,]+\s?%?")),
-    ("number", re.compile(r"[-+]?\s?[€$£]?\s?\d[\d\s.,]*\s?(%|€|\$|£|lei|ron|eur|euro|usd|gbp|kg|m2|mp)?", re.IGNORECASE)),
+    ("interval", re.compile(r"[-−]?[\d.]+\s?[,;]\s[-−]?[\d.]+")),
+    ("number", re.compile(r"[-+−–]?\s?[€$£]?\s?\.?\d[\d\s.,]*\s?(%|€|\$|£|lei|ron|eur|euro|usd|gbp|kg|m2|mp)?", re.IGNORECASE)),
     # "Card payments - €48.50": the name and the value in one cell
     ("text with amount", re.compile(
         r"\D.*\s[-+]?\s?[€$£]?\d[\d\s.,]*[.,]\d\d\s?(€|\$|£|lei|ron|eur|euro|usd|gbp)?", re.IGNORECASE)),
 )
 
 
+#: What papers write around a number: "<0.001", "4.79±0.37", "0.35**", "2.1 (0.4)"
+_SIGNS = re.compile(r"^[<>≤≥=~↑↓]\s?(?=[\d.])|\s?±\s?[\d.,]+|(?<=\d)\s?\*+$|(?<=\d)\s?\([-–\d\s.,;%]+\)$")
+
+
 def _kind(cell: str) -> str:
-    text = cell.strip()
+    text = _SIGNS.sub("", cell.strip())
     if re.fullmatch(r"\([^()]*\d[^()]*\)", text):
         text = text[1:-1].strip()  # a negative amount, or "(13.8–17.1)"
     return next((name for name, pattern in _KINDS if pattern.fullmatch(text)), "text" if text else "")
@@ -99,14 +104,15 @@ def _names_go_on(rows: list[list[str]], index: int) -> bool:
     """
     names, below = rows[index], rows[index + 1]
     merged = [isinstance(cell, MergedCell) for cell in names]
-    under = [i for i, (own, following) in enumerate(zip(merged, [*merged[1:], False])) if own or following]
+    under = [i for i, (own, following) in enumerate(zip(merged, [*merged[1:], False]))
+             if names[i] and (own or following)]
     if all(isinstance(cell, MergedCell) for cell in below[1:]) \
             or any(re.match(r"[^:(]+:\s*\S", cell) for cell in names + below):
         return False  # one text across the table, or "Temperature: 22.4", a name with its value
     records = rows[index + 2:]
     while not below[0] and records and not records[0][0] and not any(map(is_value, records[0])):
         records = records[1:]  # one more row of names
-    grouped = any(names[i] for i in under)
+    grouped = bool(under)
     if len(records) > 1 and (grouped or not below[0]) and not _is_long(rows, index + 1) \
             and all(_kind(cell) in ("", "text", "year", "range") for cell in below) and sum(map(bool, below)) > len(below) / 3:
         cells = [cell for row in records for cell in row[1:] if cell]

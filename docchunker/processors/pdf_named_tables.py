@@ -278,8 +278,15 @@ def _ruled_rows(lines: list[list[Word]], spans: Spans, levels: list[float]) -> l
         return None
     several = 0
     for band in bands:
-        cells = [_cells(lines[i], spans) for i in band]
-        several += sum(bool(row[0]) and any(run.has_value for cell in row[1:] for run in cell) for row in cells) > 1
+        named, seen = 0, [0] * len(spans)
+        for i in band:
+            cells = _cells(lines[i], spans)
+            own = [column for column, cell in enumerate(cells) if column and any(run.has_value for run in cell)]
+            named += bool(cells[0] and own)
+            for column in own:
+                seen[column] += 1
+            # The rows of a group between two lines have values in almost every line.
+            several += named > 1 or len(band) > 2 and sum(times > 0.8 * len(band) for times in seen) > 1
     return [band[0] for band in bands] + [bands[-1][-1] + 1] if several <= 0.2 * len(bands) else None
 
 
@@ -299,7 +306,9 @@ def _table(lines: list[list[Word]], start: int, first: int, strokes: list[Stroke
     records: list[list[str]] = []
     values: set[int] = set()  # columns with a value in the row at hand
     usual = 0.0  # the widest space between two rows so far
-    counted = any(_cells(line, spans)[0] for line in lines[first:first + 3])
+    top = [cells for cells in (_cells(line, spans) for line in lines[first:first + 6])
+           if any(run.has_value for cell in cells[1:] for run in cell)]
+    counted = bool(top) and all(cells[0] for cells in top[:2])  # every row has a name or number of its own
     end = first
     for number in range(first, len(lines)):
         line = lines[number]

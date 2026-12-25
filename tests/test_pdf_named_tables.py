@@ -127,3 +127,15 @@ def test_columns_of_text_are_not_a_table(text_of):
     lines = ["the harbour was quiet", "that morning and only", "a few boats had left", "before the fog came in"]
     text = text_of([(x, 100 + 12 * i, line) for x in (50, 230, 410) for i, line in enumerate(lines)])
     assert "|" not in text and "harbour was quiet:" not in text
+
+
+def test_group_named_only_on_its_first_row(text_of):
+    cells = [(x, 100, name) for x, name in ((50, "Emotion"), (170, "Effect"), (270, "d.f."), (350, "p"), (430, "z-value"))]
+    y = 120
+    for group in ("Sequential", "Prevalent", "Inverse"):
+        cells.append((50, y, group))
+        for n, effect in enumerate(("A", "P", "E", "A x P")):
+            cells += [(170, y, effect), (270, y, str(n + 1)), (350, y, f"<.0{n + 1}"), (430, y, f"-.{n + 2}17")]
+            y += 13
+    text = text_of(cells)
+    assert "Emotion: (Prevalent) | Effect: E | d.f.: 3 | p: <.03 | z-value: -.417" in text

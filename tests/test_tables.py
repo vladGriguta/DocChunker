@@ -3,8 +3,10 @@
 A wrong guess gives every value a wrong label, which is worse than no label.
 """
 
+import pytest
+
 from docchunker.processors.document_chunker import DocumentChunker
-from docchunker.processors.tables import MergedCell, table_element
+from docchunker.processors.tables import MergedCell, is_value, table_element
 
 
 def lines(rows: list, header_rows: int = 0, size: int = 1000) -> list[str]:
@@ -141,3 +143,19 @@ def test_names_stay_when_there_are_no_results():
     chunks = DocumentChunker(chunk_size=1000).apply([table_element(
         [["Claim", "Date", "Status"], ["No results", MergedCell("No results"), MergedCell("No results")]], 0)], "x")
     assert [c.text for c in chunks] == ["Table Header: Claim | Date | Status\nNo results"]
+
+
+@pytest.mark.parametrize("text", ["<0.001", "4.79±0.37", "0.35**", "(1.68, 4.72)", "12 (4.7)", ".42", "−92"])
+def test_numbers_as_papers_write_them(text):
+    assert is_value(text)
+
+
+@pytest.mark.parametrize("text", ["Total (2)", "Table 3*", "p < 0.05", "Grade 4"])
+def test_names_with_numbers_are_not_values(text):
+    assert not is_value(text)
+
+
+def test_empty_merged_cell_beside_a_name_above_several_columns():
+    rows = [["", MergedCell(""), "Symptoms", MergedCell("Symptoms")], ["", "", "Sleep", "Fatigue"],
+            ["Model 1", "Low", "2.8", "1.9"], ["", "Middle", "1.4", "ref"], ["Model 2", "Low", "1.6", "0.9"]]
+    assert table_element(rows, 0)["header"] == ["", "", "Symptoms Sleep", "Symptoms Fatigue"]
