@@ -230,8 +230,13 @@ def _rows(words: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
 
     A word joins a line when most of its height is inside it. That takes in
     raised numbers and keeps small print apart from a large title below it.
+    A title beside several smaller lines, as in a letterhead, is a line too.
     """
     rows: list[list[dict[str, Any]]] = []
+    titles = _beside_several_lines(words)
+    if titles:
+        rows = _rows(titles) + _rows([w for w in words if not any(w is title for title in titles)])
+        return sorted(rows, key=lambda row: min(w["top"] for w in row))
     top = bottom = 0.0
     for word in sorted(words, key=lambda w: (w["top"] + w["bottom"]) / 2):
         shared = min(bottom, word["bottom"]) - max(top, word["top"])
@@ -246,6 +251,22 @@ def _rows(words: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
     for row in rows:
         row.sort(key=lambda w: w["x0"])
     return rows
+
+
+def _beside_several_lines(words: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Large words next to which there is room for two lines or more."""
+    if not words:
+        return []
+    usual = sorted(w["bottom"] - w["top"] for w in words)[len(words) // 2]
+    found = []
+    for word in words:
+        height = word["bottom"] - word["top"]
+        if height > 1.6 * usual:
+            beside = [w for w in words if w["bottom"] - w["top"] < 0.65 * height
+                      and word["top"] - 1 < (w["top"] + w["bottom"]) / 2 < word["bottom"] + 1]
+            if beside and max(w["top"] for w in beside) >= min(w["bottom"] for w in beside) - 1:
+                found.append(word)
+    return found if len(found) < 0.5 * len(words) else []
 
 
 def without_line_numbers(words: list[dict[str, Any]], margins: list[float]) -> list[dict[str, Any]]:
@@ -576,152 +597,6 @@ def reading_regions(words: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
 
 
 # ----------------------------------------------------------------------
-# Tables with lines between the rows only
-# ----------------------------------------------------------------------
-
-@dataclass
-class _Rule:
-    """A line across a table, drawn cell by cell: where it is and is cut."""
-    y: float
-    edges: list[float]
-
-
-def _underlines(stroke: dict[str, Any], words: list[dict[str, Any]]) -> bool:
-    """Whether a line belongs to the text on it: right below, and as long."""
-    on_it = [w for w in words if w["x0"] > stroke["x0"] - 2 and w["x1"] < stroke["x1"] + 2 and
-             -0.35 < (stroke["top"] - w["bottom"]) / max(w["bottom"] - w["top"], 1) < 0.2]
-    return bool(on_it) and max(w["x1"] for w in on_it) - min(w["x0"] for w in on_it) \
-        > 0.85 * (stroke["x1"] - stroke["x0"])
-
-
-def _rules(strokes: list[dict[str, Any]], words: list[dict[str, Any]]) -> list[_Rule]:
-    """Horizontal lines made of pieces that touch each other, top to bottom."""
-    flat = [s for s in strokes if s["bottom"] - s["top"] < 2 and s["x1"] - s["x0"] > 4]
-    if len(flat) > 5000:
-        return []  # a map or a technical drawing
-    flat = sorted((s for s in flat if not _underlines(s, words)), key=lambda s: s["top"])
-    levels: list[list[dict[str, Any]]] = []
-    for stroke in flat:
-        if levels and stroke["top"] - levels[-1][0]["top"] < 1.5:
-            levels[-1].append(stroke)
-        else:
-            levels.append([stroke])
-    rules = []
-    for level in levels:
-        edges: list[float] = []
-        for stroke in sorted(level, key=lambda s: (s["x0"], s["x1"])):
-            if edges and abs(stroke["x0"] - edges[-1]) < 1.5:
-                edges.append(stroke["x1"])
-            elif not edges or stroke["x0"] > edges[-1]:
-                if edges:
-                    rules.append(_Rule(level[0]["top"], edges))
-                edges = [stroke["x0"], stroke["x1"]]
-        rules.append(_Rule(level[0]["top"], edges))
-    return rules
-
-
-def _same_edges(a: list[float], b: list[float]) -> bool:
-    return len(a) == len(b) and all(abs(x - y) < 2 for x, y in zip(a, b))
-
-
-def _crosses(words: list[dict[str, Any]], edges: list[float]) -> bool:
-    return any(w["x0"] < edge - 1 and w["x1"] > edge + 1 for w in words for edge in edges[1:-1])
-
-
-def _row_beyond(words: list[dict[str, Any]], edges: list[float], y: float, reach: float,
-                up: bool) -> list[dict[str, Any]]:
-    """Words of the first or last row, which has no line on its far side."""
-    near = [w for w in words if (y - reach < w["top"] and w["bottom"] < y + 1.5 if up
-                                 else y - 0.5 < w["top"] and w["bottom"] < y + reach)]
-    lines = _rows(near)
-    if up:
-        lines.reverse()
-    found: list[list[dict[str, Any]]] = []
-    for line in lines:
-        if found:
-            above, below = (line, found[-1]) if up else (found[-1], line)
-            gap = min(w["top"] for w in below) - max(w["bottom"] for w in above)
-            if gap > 0.8 * (line[0]["bottom"] - line[0]["top"]):
-                break
-        if _crosses(line, edges):
-            break
-        found.append(line)
-    columns = list(zip(edges, edges[1:]))
-    members = [w for line in found for w in line]
-    filled = sum(any(a <= (w["x0"] + w["x1"]) / 2 < b for w in members) for a, b in columns)
-    return members if filled >= 2 else []
-
-
-def ruled_tables(words: list[dict[str, Any]], strokes: list[dict[str, Any]],
-                 names: list[list[float]]) -> list[dict[str, Any]]:
-    """Tables with a line under each row and none between the columns.
-
-    Web pages printed to PDF look like this: invoices, statements, reports. The
-    line is drawn for each cell, so its pieces show where the columns are.
-    ``names`` holds what is known about rows of column names with a frame or a
-    background: their top, their bottom and the edges of their cells.
-    """
-    groups: list[list[_Rule]] = []
-    for rule in _rules(strokes, words):
-        for group in groups:
-            if _same_edges(group[-1].edges, rule.edges):
-                group.append(rule)
-                break
-        else:
-            groups.append([rule])
-
-    tables = []
-    for group in groups:
-        edges = group[0].edges
-        if len(edges) < 3 or len(group) < 2:
-            continue
-        inside = [w for w in words if edges[0] - 2 < w["x0"] and w["x1"] < edges[-1] + 2]
-        head = next(([y0, y1] for y0, y1, *cells in names
-                     if _same_edges(cells, edges) and -2 < group[0].y - y1 < 120), None)
-        levels = [rule.y for rule in group]
-        if head is not None and levels[0] - head[1] > 3:
-            levels.insert(0, head[1])
-        bands = []
-        for top, bottom in zip(levels, levels[1:]):
-            if bottom - top > 3:
-                bands.append([w for w in inside if top - 1 <= (w["top"] + w["bottom"]) / 2 < bottom + 1])
-        # Text across the columns, or none at all, is not a row: another table
-        # with the same columns may start below it.
-        if any(not band or _crosses(band, edges) for band in bands):
-            continue
-        members = {id(w) for w in inside}
-        if any(id(w) not in members and levels[0] < (w["top"] + w["bottom"]) / 2 < levels[-1]
-               and w["x0"] < edges[-1] - 2 and w["x1"] > edges[0] + 2 for w in words):
-            continue  # text sticks out of it
-        reach = 1.3 * sorted(b - a for a, b in zip(levels, levels[1:]))[(len(levels) - 1) // 2]
-        first = [] if head else _row_beyond(inside, edges, levels[0], reach, up=True)
-        last = _row_beyond(inside, edges, levels[-1], reach, up=False)
-        bands = [band for band in (first, *bands, last) if band]
-        columns, shared = _shared_columns(
-            [row for band in bands for row in _rows(band)], list(zip(edges, edges[1:])),
-            max((w["bottom"] - w["top"] for band in bands for w in band), default=0.0))
-        rows = []
-        for band in bands:
-            row = [""] * len(columns)
-            for line in _cells(_rows(band), columns, shared):
-                row = _join_cells(row, line, _rows(band), columns)
-            rows.append(row)
-        if len(rows) < 2 or sum(sum(map(bool, row)) > 1 for row in rows) < 0.7 * len(rows):
-            continue
-        found = [w for band in bands for w in band]
-        if sum(w["text"].strip(".…·") == "" for w in found) > 0.3 * len(found):
-            continue  # a table of contents, with dots up to the page number
-        tables.append({
-            "bbox": (edges[0], min(w["top"] for w in found), edges[-1], max(w["bottom"] for w in found)),
-            "rows": rows,
-            "columns": len(columns),
-            "words": found,
-            "names": head,
-        })
-    return tables
-
-
-# ----------------------------------------------------------------------
 # Tables without lines
 # ----------------------------------------------------------------------
 
@@ -751,10 +626,8 @@ def _bands(rows: list[list[dict[str, Any]]]) -> list[list[list[dict[str, Any]]]]
     return bands
 
 
-def _cells(rows: list[list[dict[str, Any]]], columns: list[tuple[float, float]],
-           groups: tuple[range, ...] = ()) -> list[list[str]]:
-    """Text of every column on every line. The columns of a group can have a
-    name in common."""
+def _cells(rows: list[list[dict[str, Any]]], columns: list[tuple[float, float]]) -> list[list[str]]:
+    """Text of every column on every line."""
     lines = []
     for row in rows:
         cells = [""] * len(columns)
@@ -762,24 +635,19 @@ def _cells(rows: list[list[dict[str, Any]]], columns: list[tuple[float, float]],
             middle = (word["x0"] + word["x1"]) / 2
             index = min(range(len(columns)), key=lambda i: max(columns[i][0] - middle, middle - columns[i][1], 0))
             cells[index] = f"{cells[index]} {word['text']}".strip()
-        cells = [reading_order(cell) for cell in cells]
-        for group in groups:
-            _spread_names(row, cells, columns, group)
-        lines.append(cells)
+        lines.append([reading_order(cell) for cell in cells])
     return lines
 
 
 def _shared_columns(rows: list[list[dict[str, Any]]], columns: list[tuple[float, float]],
-                    height: float) -> tuple[list[tuple[float, float]], tuple[range, ...]]:
+                    height: float) -> list[tuple[float, float]]:
     """The columns, with those taken apart that hold several values side by side.
 
     A name such as "All items" above "Number" and "Percent" closes the empty
     strip between the two. The numbers below still stand apart, on every line.
-    A number written with spaces, "1 022 490", has narrow ones. Also returns
-    which columns were one.
+    A number written with spaces, "1 022 490", has narrow ones.
     """
     found: list[tuple[float, float]] = []
-    groups = []
     for start, end in columns:
         lines = [[w for w in row if start <= (w["x0"] + w["x1"]) / 2 <= end] for row in rows]
         values = [line for line in lines if line and all(is_value(w["text"]) for w in line)]
@@ -793,45 +661,8 @@ def _shared_columns(rows: list[list[dict[str, Any]]], columns: list[tuple[float,
             found.append((start, end))
         else:
             edges = [start, *((a + b) / 2 for a, b in zip(ends, starts[1:])), end]
-            groups.append(range(len(found), len(found) + count))
             found += zip(edges, edges[1:])
-    return found, tuple(groups)
-
-
-def _spread_names(row: list[dict[str, Any]], cells: list[str], columns: list[tuple[float, float]],
-                  group: range) -> None:
-    """Puts a name that stands above several of the columns of a group over
-    each of them, as a merged cell."""
-    start, end = columns[group[0]][0], columns[group[-1]][1]
-    words = [w for w in row if start <= (w["x0"] + w["x1"]) / 2 <= end]
-    if not words or all(is_value(w["text"]) for w in words):
-        return
-    height = max(w["bottom"] - w["top"] for w in words)
-    runs = [[words[0]]]
-    for word in words[1:]:
-        if word["x0"] - runs[-1][-1]["x1"] < 0.45 * height:
-            runs[-1].append(word)
-        else:
-            runs.append([word])
-    texts: dict[int, list[str]] = {}
-    merged: dict[int, str] = {}
-    place = {id(w): sum(w["x0"] + w["x1"] > 2 * columns[i][1] for i in group[:-1]) + group[0] for w in words}
-    for run in runs:
-        # "method method" or "$10,000 $15,000": names that stand close together.
-        if any(place[id(a)] != place[id(b)] and (a["text"] == b["text"] or all(re.search(r"\d", w["text"]) for w in (a, b)))
-               for a, b in zip(run, run[1:])):
-            for word in run:
-                texts.setdefault(place[id(word)], []).append(word["text"])
-            continue
-        left, right = run[0]["x0"], run[-1]["x1"]
-        text = reading_order(" ".join(w["text"] for w in run))
-        over = [i for i in group if left < columns[i][1] - 1 and right > columns[i][0] + 1]
-        if len(runs) == 1 and abs(left + right - start - end) < 0.2 * (end - start):
-            over = list(group)  # one short name in the middle
-        texts.setdefault(over[0], []).append(text)
-        merged.update((i, text) for i in over[1:])
-    for i in group:
-        cells[i] = " ".join(texts[i]) if i in texts else MergedCell(merged[i]) if i in merged else ""
+    return found
 
 
 def _join_cells(above: list[str], below: list[str], band: list[list[dict[str, Any]]],
@@ -851,14 +682,13 @@ def _join_cells(above: list[str], below: list[str], band: list[list[dict[str, An
     return joined
 
 
-def _band_rows(band: list[list[dict[str, Any]]], columns: list[tuple[float, float]],
-               groups: tuple[range, ...] = ()) -> list[list[str]]:
+def _band_rows(band: list[list[dict[str, Any]]], columns: list[tuple[float, float]]) -> list[list[str]]:
     """The table rows in a group of text lines.
 
     Either every line with something in the first column starts a row, or the
     whole group is one row whose cells run over several lines.
     """
-    lines = _cells(band, columns, groups)
+    lines = _cells(band, columns)
     starts = [bool(cells[0]) for cells in lines]
     shared = sum(sum(map(bool, cells)) > 1 for cells in lines)
     restarts = sum(not a and b for a, b in zip(starts, starts[1:]))
@@ -890,67 +720,45 @@ def _band_rows(band: list[list[dict[str, Any]]], columns: list[tuple[float, floa
     return rows
 
 
-def _form_beside_text(rows: list[list[dict[str, Any]]], gutter: float) -> dict[str, Any] | None:
-    """Labels with their values, to the right of text they do not belong to.
-
-    An address on the left and "IBAN", "Currency" on the right are not three
-    columns of a table. Lines that have only one of the two sides, or do not
-    stand at the same height, give them away, while every line on the right has
-    both a label and a value.
-    """
-    columns = _intervals(rows, gutter)
-    if len(columns) != 3:
-        return None
-    lines = _cells(rows, columns)
-    form = [i for i, cells in enumerate(lines) if cells[1] or cells[2]]
-    if len(form) < 4 or not all(lines[i][1] and lines[i][2] for i in form):
-        return None
-    only_text = sum(bool(cells[0]) and not cells[1] for cells in lines)
-    only_form = sum(not cells[0] for cells in lines)
-    if only_form < 2 or sum(bool(cells[0]) for cells in lines) < 2:
-        return None
-    steps = [row[0]["bottom"] - row[-1]["bottom"] for row, cells in zip(rows, lines) if cells[0] and cells[2]]
-    height = rows[0][0]["bottom"] - rows[0][0]["top"]
-    if only_text < 1 and (not steps or max(steps) - min(steps) < 0.2 * height):
-        return None
-    if columns[1][0] - columns[0][1] < 2 * (columns[2][0] - columns[1][1]):
-        return None
-    members = [w for row in rows for w in row if w["x0"] >= columns[1][0]]
-    return {
-        "bbox": (columns[1][0], min(w["top"] for w in members), columns[2][1], max(w["bottom"] for w in members)),
-        "starts": [columns[1][0], columns[2][0]],
-        "rows": [lines[i][1:] for i in form],
-        "columns": 2,
-        "words": members,
-        "form": True,
-    }
-
-
 def _names_above(row: list[dict[str, Any]], columns: list[tuple[float, float]], gutter: float) -> list[str] | None:
-    """The cells of a line right above a table with names that stand over two
-    or more of its columns each, or None when the line is something else."""
+    """The cells of a line with names that stand in the middle over two or more
+    columns each, or None when the line is something else."""
     spans = _intervals([row], gutter)
-    if len(spans) < 2 or all(is_value(w["text"]) for w in row):
+    if len(spans) < 2 or len(spans) >= len(columns) or sum(is_value(w["text"]) for w in row) > 0.3 * len(row):
         return None
+    middles = [(left + right) / 2 for left, right in spans]
     cells = [""] * len(columns)
-    for left, right in spans:
-        over = [i for i, (start, end) in enumerate(columns) if left < (start + end) / 2 < right]
-        middle = (left + right) / 2
-        # A short name covers the two columns on both sides of it.
-        if len(over) < 2:
-            over = sorted(sorted(range(len(columns)), key=lambda i: abs(sum(columns[i]) / 2 - middle))[:2])
-        if len(over) < 2 or over[-1] - over[0] != len(over) - 1 or any(cells[i] for i in over):
-            return None
-        if abs(columns[over[0]][0] + columns[over[-1]][1] - left - right) > 0.3 * (columns[over[-1]][1] - columns[over[0]][0]):
-            return None  # not in the middle above them
+    sizes = set()
+    # The first column often holds the names of the rows and stands on its own.
+    alone = len(columns) % len(spans) == 1
+    for index, (left, right) in enumerate(spans):
+        over = [i for i, (start, end) in enumerate(columns)
+                if i >= alone and min(range(len(spans)), key=lambda k: abs(middles[k] - (start + end) / 2)) == index]
+        # A column at the side may have nothing to do with the names beside it.
+        while len(over) > 1:
+            start, end = columns[over[0]][0], columns[over[-1]][1]
+            off = (start + end) / 2 - middles[index]
+            if abs(off) < 0.15 * (end - start):
+                break
+            over = over[1:] if off < 0 else over[:-1]
         words = [w for w in row if left <= w["x0"] < right]
         text = reading_order(" ".join(w["text"] for w in words))
+        sizes.add(len(over))
+        if len(over) < 2:
+            nearest = min(range(len(columns)), key=lambda i: abs(sum(columns[i]) / 2 - middles[index]))
+            if cells[nearest]:
+                return None
+            cells[nearest] = text  # the upper part of one name
+            continue
         # Unless each word is the first line of the name of its own column.
         own = len(words) == len(over) and all(
             abs(w["x0"] + w["x1"] - sum(columns[i])) < 0.3 * (columns[i][1] - columns[i][0]) for w, i in zip(words, over))
         for place, i in enumerate(over):
             cells[i] = words[place]["text"] if own else MergedCell(text) if place else text
-    # Over many columns, how far each name reaches cannot be told.
+    # The middle of three columns is also just the middle column. When each name
+    # has as many columns, that is no accident.
+    if max(sizes) < 2 or max(sizes) > 2 and len(sizes) > 1:
+        return None
     return cells if sum(map(bool, cells)) >= 0.5 * (len(columns) - 1) else None
 
 
@@ -995,10 +803,6 @@ def open_tables(words: list[dict[str, Any]]) -> list[dict[str, Any]]:
             run.pop()  # a line of text right under the table
         lines_of_run = [row for band in run for row in band]
         columns = _intervals(lines_of_run, gutter)
-        form = _form_beside_text(lines_of_run, gutter)
-        if form is not None:
-            tables.append(form)
-            continue
         texts = [row for band in run for row in _band_rows(band, columns)]
         compact = len(texts) > len(run)
         filled = [sum(map(bool, cells)) for cells in texts]
@@ -1012,16 +816,24 @@ def open_tables(words: list[dict[str, Any]]) -> list[dict[str, Any]]:
             # each cell holds a name with its amount.
             is_table = len(texts) >= 2 or all(has_amount(cell) for cell in texts[0] if cell)
         if is_table:
-            columns, groups = _shared_columns(lines_of_run, columns, height)
-            if groups:
-                texts = [row for band in run for row in _band_rows(band, columns, groups)]
-            first = next(i for i, row in enumerate(rows) if row is lines_of_run[0])
-            above = rows[first - 1] if first and not any(rows[first - 1] is row for b in blocks for row in b) else []
-            if above and min(w["top"] for w in lines_of_run[0]) - max(w["bottom"] for w in above) < height:
-                upper = _names_above(above, columns, gutter)
+            closed, columns = columns, _shared_columns(lines_of_run, columns, height)
+            if columns != closed:
+                texts = [row for band in run for row in _band_rows(band, columns)]
+            upper = _names_above(lines_of_run[0], columns, gutter) if len(texts) > 2 else None
+            if upper is not None:
+                bands = [band for band in (run[0][1:], *run[1:]) if band]
+                texts = [upper, *(row for band in bands for row in _band_rows(band, columns))]
+            else:
+                first = next(i for i, row in enumerate(rows) if row is lines_of_run[0])
+                above = rows[first - 1] if first and not any(
+                    rows[first - 1] is row for b in blocks for row in b) else []
+                if above and min(w["top"] for w in lines_of_run[0]) - max(w["bottom"] for w in above) < height:
+                    upper = _names_above(above, columns, gutter)
                 if upper is not None:
                     texts.insert(0, upper)
                     lines_of_run.insert(0, above)
+            # Grades or years below a common name are names too.
+            two_levels = any(isinstance(cell, MergedCell) for cell in texts[0]) and any(map(is_value, texts[1][1:]))
             members = [w for row in lines_of_run for w in row]
             tables.append({
                 "bbox": (columns[0][0], min(w["top"] for w in members),
@@ -1029,62 +841,10 @@ def open_tables(words: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "starts": [start for start, _ in columns],
                 "rows": texts,
                 "columns": len(columns),
+                "header_rows": 2 if two_levels else 0,
                 "words": members,
             })
     return tables
-
-
-#: "Name :" or "House No:" in front of its value.
-_LABEL = re.compile(r"(?:^|\s{2}|(?<=\s))([^\W\d][^:|]{0,25}?)\s?:")
-
-
-def _form_lines(lines: list[Line]) -> list[str]:
-    """Texts of the lines, with a label on two close lines ("Father's / Name:")
-    put together."""
-    steps = sorted(b.top - a.top for a, b in zip(lines, lines[1:]))
-    usual = steps[len(steps) // 2] if steps else 0.0
-    texts: list[str] = []
-    for above, line in zip([None, *lines], lines):
-        if above is not None and ":" not in above.text and ":" in line.text and line.top - above.top < 0.75 * usual:
-            texts[-1] += " " + line.text
-        else:
-            texts.append(line.text)
-    return texts
-
-
-def cards(words: list[dict[str, Any]], rects: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """Boxes of one size beside and below each other, each with the same form.
-
-    Voter lists, labels and staff lists look like this. Read as a table, one
-    row would mix the lines of all cards beside each other. What tells them
-    from the cells of a table is that the labels are repeated in every box.
-    """
-    sizes: dict[tuple[int, int], list[dict[str, Any]]] = {}
-    for rect in rects:
-        width, height = rect["x1"] - rect["x0"], rect["bottom"] - rect["top"]
-        if width > 80 and height > 30:
-            sizes.setdefault((round(width / 2), round(height / 2)), []).append(rect)
-    for boxes in sorted(sizes.values(), key=len, reverse=True):
-        places = {(round(b["top"] / 3), round(b["x0"] / 3)): b for b in boxes}
-        if len(places) < 4 or len({x for _, x in places}) < 2 or len({y for y, _ in places}) < 2:
-            continue
-        rows, members = [], []
-        labels: Counter[str] = Counter()
-        for _, box in sorted(places.items()):
-            inside = [w for w in words if box["x0"] <= (w["x0"] + w["x1"]) / 2 <= box["x1"]
-                      and box["top"] <= (w["top"] + w["bottom"]) / 2 <= box["bottom"]]
-            if inside:
-                lines = _form_lines(region_lines(inside, 0))
-                rows.append(lines)
-                members += inside
-                labels.update({label for line in lines for label in _LABEL.findall(line)})
-        shared = sum(count >= 0.8 * len(rows) for count in labels.values())
-        if len(rows) < 4 or shared < 2 or len({id(w) for w in members}) < len(members):
-            continue
-        return {"bbox": (min(b["x0"] for b in boxes), min(b["top"] for b in boxes),
-                         max(b["x1"] for b in boxes), max(b["bottom"] for b in boxes)),
-                "rows": rows, "columns": max(map(len, rows)), "words": members}
-    return None
 
 
 def rest_of_row(lines: list[Line], starts: list[float]) -> list[str] | None:
@@ -1236,11 +996,11 @@ def stacked_records(columns: list[list[dict[str, Any]]]) -> list[list[str]] | No
     first = next((index for index, cell in enumerate(map(any, zip(*grid))) if cell), 0)
     # A line with text in one later column only goes on with the row above.
     full = [cells for cells in grid if cells[first] or sum(map(bool, cells)) > 1]
-    if len(full) < 3:
-        return None
     filled = [(index, column) for index, column in enumerate(zip(*full)) if any(column)]
+    if len(full) < 3 and not (len(full) == 2 and len(filled) > 2 and all(all(column) for _, column in filled)):
+        return None
     values = [index for index, column in filled
-              if sum(map(bool, column)) >= max(3, 0.6 * len(full))
+              if sum(map(bool, column)) >= max(min(3, len(full)), 0.6 * len(full))
               and all(is_value(cell) for cell in column if cell)]
     if len(values) < 2 and not (values and len(filled) > 2 and all(all(column) for _, column in filled)):
         return None

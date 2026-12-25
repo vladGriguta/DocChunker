@@ -5,6 +5,36 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.7] - 2026-12-25
+
+This release is about invoices and other PDFs with tables. PDF chunks change in most files with
+tables, so rebuild the index for those. Word files do not change.
+
+### Added
+- `benchmarks/backtest.py`: 513 openly licensed PDFs with 10,636 known answers, run on your own
+  machine. It compares two versions, scores other tools, and shows what each PDF rule earns.
+
+### Changed
+- Tables without lines between their columns are now found by their column names, and the values
+  are lined up below them. This one rule replaces several special ones. Items with descriptions over
+  several lines, names over several lines and a first column without a name are read as rows. On the
+  invoices of the backtest, 95% of the totals stand in one row with their item and 88% under
+  their column name. In 0.5.6 it was 79% and 37%.
+- Labels with a value beside them, such as "Invoice number" and "Payment due", are written
+  "Invoice number: MF-20418", also when they stand to the right of an address.
+
+### Fixed
+- Tables with a line above and below only, as in many reports and papers: all rows were put into one.
+- Items that go on on the next page without the column names keep their names.
+- One name above three or more columns, such as "Total" above three grades, is given to each of them.
+- Several invoices in one PDF: the numbers of all invoices but the first were dropped, because the
+  line was taken for a page header with a page number.
+- A bold "Total due 1,450.00" was taken for a heading.
+- A letterhead beside a large title was mixed with it word by word.
+
+### Removed
+- The special handling of forms laid out as cards, added in 0.5.5. It served a single kind of document.
+
 ## [0.5.6] - 2026-12-24
 
 PDF chunks change in many files with tables, charts, formulas or several columns of text, so

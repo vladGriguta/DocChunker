@@ -14,11 +14,6 @@ def text():
     return "\n".join(c.text for c in DocChunker(chunk_size=1000).process_document(str(FIXTURE)))
 
 
-def test_a_card_is_one_row(text):
-    assert "1 M-101 | Name : Ann Lee | Parent's Name : Bo Lee | Town : Hull" in text.replace("\u2019", "'")
-    assert "6 M-106 | Name : Liz May | Partner's Name : Max May | Town : York" in text.replace("\u2019", "'")
-
-
 def test_row_cut_in_two_columns_by_a_page_break(text):
     assert "Order: A-5 | Goods: Paper of kind 5 A4 and A3 sheets | Remarks: Leave with shop 5 North gate only" in text
     assert "Order: B-0 | Goods: Ink of kind 0 | Remarks: Call shop 0" in text
@@ -54,7 +49,7 @@ def test_cut_row_below_repeated_names(text):
 
 
 def test_one_row_of_names_with_amounts(text):
-    assert "Card payments - 48.50 | Cash payments - 12.00 | Refund payments 3.20 | Fee payments 0.00" in text
+    assert "Card payments: - 48.50 | Cash payments: - 12.00 | Refund payments: 3.20 | Fee payments: 0.00" in text
 
 
 def test_three_columns_with_lines_at_different_heights(text):
