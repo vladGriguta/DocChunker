@@ -31,3 +31,4 @@ MANIFEST
 
 # Data and cache directories
 data/output/
+data/backtest/

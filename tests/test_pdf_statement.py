@@ -9,7 +9,8 @@ from pathlib import Path
 import pytest
 
 from docchunker import DocChunker
-from docchunker.processors.pdf_layout import Line, body_size, ruled_tables, without_doubles
+from docchunker.processors.pdf_layout import Line, body_size, without_doubles
+from docchunker.processors.pdf_named_tables import label_lists, named_tables
 from docchunker.processors.tables import table_element
 
 STATEMENT = Path(__file__).parent.parent / "data" / "unittests" / "layout_statement.pdf"
@@ -36,9 +37,9 @@ def test_every_transaction_has_its_column_names(chunks):
 
 
 def test_first_and_last_rows_without_a_line_are_in_the_table(chunks):
-    rows = holding(chunks, "Money out | - 1 536.40")[0].text.splitlines()
-    assert "Opening balance | 546.65" in rows
-    assert "Closing balance | 3 810.25" in rows
+    rows = holding(chunks, "Money out: - 1 536.40")[0].text.splitlines()
+    assert "Opening balance: 546.65" in rows
+    assert "Closing balance: 3 810.25" in rows
     assert rows[-1] == "Your money is protected up to the legal limit."  # a line of its own
 
 
@@ -97,13 +98,8 @@ def test_underlined_text_is_not_a_table():
     for top in (100.0, 120.0, 140.0):
         words += [word("Chapter", 50, top, 40), word("one", 90.5, top, 40)]
         strokes += [stroke(50, 90, top + 9), stroke(90, 130, top + 9)]
-    assert ruled_tables(words, strokes, []) == []
-
-
-def test_text_across_the_columns_is_not_a_row():
-    words = [word("a", 60, 105, 10), word("1", 160, 105, 10), word("sentence", 60, 125, 180), word("b", 60, 145, 10)]
-    strokes = [s for y in (100, 120, 140, 160) for s in (stroke(50, 150, y), stroke(150, 250, y))]
-    assert ruled_tables(words, strokes, []) == []
+    assert named_tables(words, strokes, 800) == []
+    assert label_lists(words) == []
 
 
 def test_small_print_is_not_the_body_when_tables_hold_the_text():

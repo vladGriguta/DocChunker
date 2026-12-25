@@ -52,7 +52,8 @@ def _kind(cell: str) -> str:
 
 def is_value(cell: str) -> bool:
     """A number, a date or a mark for a missing one, and not a name."""
-    return _kind(cell) not in ("", "text", "text with amount") or cell.strip() in ("-", "–", "—", "*", ":", "..", "...", "n/a", "na")
+    return _kind(cell) not in ("", "text", "text with amount") or cell.strip().lower() in (
+        "-", "–", "—", "*", ":", "..", "...", "n/a", "na")
 
 
 def has_amount(cell: str) -> bool:
