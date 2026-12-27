@@ -153,7 +153,15 @@ chunker.process_documents("folder", "*.docx")                           # a fold
 
 Each chunk has `text` and `metadata`: `document_id`, `source_type`, `node_type` (paragraph, paragraph_group, list_container, table_rows, table_header_only), `headings`, `num_chars`, and `page` for PDF. A chunk cut from something longer also has `is_split`, `split_index` and `split_total`. Lists and tables have `has_overlap` and `overlap_elements`.
 
-With LangChain: `Document(chunk.text, metadata=chunk.metadata)`. With LlamaIndex: `TextNode(text=chunk.text, metadata=chunk.metadata)`. A complete example is in [examples/langchain_demo.py](https://github.com/vladGriguta/DocChunker/blob/main/examples/langchain_demo.py).
+With LangChain, `pip install "docchunker[langchain]"` adds a document loader. It replaces the text splitter too, since a splitter after it would cut the tables again:
+
+```python
+from docchunker.langchain import DocChunkerLoader
+
+docs = DocChunkerLoader("contract.docx", chunk_size=1000).load()
+```
+
+`DocChunkerParser` in the same module reads LangChain blobs, for uploads and files from storage. A complete example is in [examples/langchain_demo.py](https://github.com/vladGriguta/DocChunker/blob/main/examples/langchain_demo.py). With LlamaIndex: `TextNode(text=chunk.text, metadata=chunk.metadata)`.
 
 ## Limits
 
