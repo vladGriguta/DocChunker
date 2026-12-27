@@ -29,6 +29,10 @@ Spans = list[tuple[float, float]]  # left and right edge of each column
 _AMOUNT = re.compile(r"[-+(]?\s?[€$£]?\s?\d[\d.,'’ ]*\)?\s?(?:[^\W\d_]{1,5}[²³.]?|\W{1,2})?(?:\(s\)|\([^\W\d_]{1,3}\))?")
 
 
+#: "Invoice:", or "Price: 15.00" with its value, is not the name of a column.
+_LABEL = re.compile(r":$|\w\s?:\s?[-\d]")
+
+
 @dataclass
 class _Run:
     """Words that stand together on a line."""
@@ -74,7 +78,7 @@ def _is_names(line: list[Word]) -> bool:
     runs = _runs(line)
     return len(runs) >= 3 and all(
         len(run.words) <= 4 and len(run.text) <= 40 and any(c.isalpha() for c in run.text)
-        and not run.has_value and not run.text.endswith(":") for run in runs)
+        and not run.has_value and not _LABEL.search(run.text) for run in runs)
 
 
 def _spans(lines: list[list[Word]]) -> Spans:
@@ -123,20 +127,24 @@ def _cells(line: list[Word], spans: Spans) -> list[list[_Run]]:
 def _header(lines: list[list[Word]], index: int) -> tuple[int, int] | None:
     """The first line of the names around ``index``, and the first row below."""
     height = _height(lines[index])
+    title = 0  # a line between the names and the rows, such as the number of a contract
     end = index + 1
     while end < len(lines) and end < index + 5:
-        if _gap(lines[end - 1], lines[end]) > 2.5 * height:
+        gap = _gap(lines[end - 1], lines[end])
+        if gap > (3 if title else 2.5) * height:
             return None
         runs = _runs(lines[end])
         values = sum(run.has_value for run in runs)
         if values >= 2 and values >= 0.5 * (len(runs) - 1):
             break
-        if _gap(lines[end - 1], lines[end]) > 0.6 * height or values:
+        if gap > 0.6 * height and not title and len(runs) == 1 and len(runs[0].words) <= 6:
+            title = end
+        elif gap > 0.6 * height or values:
             return None
         end += 1
     else:
         return None
-    return _upper_part(lines, index), end
+    return _upper_part(lines, index), title or end
 
 
 def _upper_part(lines: list[list[Word]], index: int) -> int:
@@ -327,7 +335,8 @@ def _table(lines: list[list[Word]], start: int, first: int, strokes: list[Stroke
             alike = bool(cells[0]) and len(own) > 1 and len(filled) > 2  # a row, however far down
             if across or gap > 6 * height or len(records) > 1 and not alike and gap > 1.5 * usual + 0.5 * height:
                 break  # text, or something else further down
-            begins = len(filled) >= 2 and bool(own - {0}) and (not records or bool(own & values) or bool(cells[0]))
+            begins = len(filled) >= 2 and bool(own - {0}) and (not values or bool(own & values) or bool(cells[0]))
+            begins = begins or number == first and len(filled) == 1 and not before
             if not begins and filled == [0] and number + 1 < len(lines) and gap < 2.5 * height:
                 # The title of the rows below it, or the rest of a long name.
                 below = _cells(lines[number + 1], spans)
@@ -342,7 +351,8 @@ def _table(lines: list[list[Word]], start: int, first: int, strokes: list[Stroke
                 # one, and no row follows. A note between two rows is not one.
                 apart = bool(cells[0]) and usual > 0.8 * height and gap > 0.9 * usual \
                     and not any(run.has_value for line in lines[number + 1:number + 3] for run in _runs(line))
-                if apart or not records and not before or number > first and gap > 2.5 * height or title or line[-1]["x1"] > spans[-1][1] + 4 * height \
+                line_between = any(lines[number - 1][0]["bottom"] - 1 < y < line[0]["top"] + 1 for y in levels)
+                if apart or line_between or not records and not before or number > first and gap > 2.5 * height or title or line[-1]["x1"] > spans[-1][1] + 4 * height \
                         or own & values and len(filled) > 1:
                     break
         if begins or not records:

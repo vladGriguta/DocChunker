@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- PDF tables with a line of its own between the column names and the first row, such as the number of a
+  contract: the column names were lost, and other text above the table was taken for them.
+- Text below the last drawn line of a PDF table, such as the address in a footer, was read as a part of
+  the last row.
+
 ## [0.5.8] - 2026-12-25
 
 This release is about tables in papers, reports and web pages saved as PDF. On the 56 web tables of

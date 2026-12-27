@@ -147,3 +147,12 @@ def test_footer_is_not_a_part_of_the_last_row(text_of):
                          (-520, y, f"{n * 20}.00"))]
     text = text_of([*names_at(700), *rows, (50, 820, "Made up Ltd, Hollins Green", 7), (-520, 820, "Page 1 of 1", 7)])
     assert "Pos: 4 | Description: Garden chair 4 | Quantity: 4 pcs | Price each: 20.00 | Amount: 80.00\n" in text + "\n"
+
+
+def test_line_between_the_names_and_the_first_row(text_of):
+    details = [(50, 140, "Invoice no. 3006", 10, True), (330, 140, "Customer no. 4777", 10, True)]
+    text = text_of([*details, *names_at(200), (90, 216, "Contract CON-0285"),
+                    *item(245, 1, "4 pcs", "20.00", "80.00"), *item(275, 2, "12 pcs", "15.50", "186.00")])
+    assert record(1, "4 pcs", "20.00", "80.00") in text
+    assert record(2, "12 pcs", "15.50", "186.00") in text
+    assert "Invoice no. 3006:" not in text
