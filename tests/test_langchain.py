@@ -1,6 +1,8 @@
 """The LangChain loader and parser."""
 
 import asyncio
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -92,3 +94,13 @@ def test_documents_go_into_a_vector_store() -> None:
     docs = DocChunkerLoader(WORD).load()
     store = InMemoryVectorStore.from_documents(docs, DeterministicFakeEmbedding(size=64))
     assert store.similarity_search(docs[2].page_content, k=1)[0].metadata["source"] == str(WORD)
+
+
+def test_docchunker_works_without_langchain() -> None:
+    """Only the loader needs langchain-core, and it says how to install it."""
+    code = ("import sys; sys.modules['langchain_core'] = None\n"
+            "import docchunker\n"
+            "try: import docchunker.langchain\n"
+            "except ImportError as error: print(error)")
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert 'pip install "docchunker[langchain]"' in result.stdout
