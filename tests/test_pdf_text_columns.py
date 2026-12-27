@@ -1,4 +1,7 @@
-"""Pages with two columns of text and numbers between them."""
+"""Pages with two columns of text and numbers between them, and what stands around the text."""
+
+from docchunker import DocChunker
+from tests.conftest import make_pdf
 
 LEFT = ("the speculative thread goes on with the", "work while the head thread waits for its", "result, and a check at the end decides",
         "whether both can be joined or the work", "has to be done again from the point where", "the two threads went apart earlier")
@@ -32,3 +35,14 @@ def test_numbered_list_beside_a_column_of_text(text_of):
     assert "|" not in text
     text = " ".join(text.split())
     assert " ".join(LEFT[:3]) in text and " ".join(RIGHT[:3]) in text
+
+
+def test_page_header_and_footer_make_no_chunk_of_their_own(tmp_path):
+    pages = [[(50, 40, "Marlow Supply", 8), (50, 90, f"Terms part {n}", 16, True),
+              *((50, 120 + 12 * i, f"{line} {n}") for i, line in enumerate(LEFT)), (50, 815, f"Marlow Supply, page {n} of 3", 7)]
+             for n in (1, 2, 3)]
+    make_pdf(tmp_path / "terms.pdf", pages)
+    chunks = [c.text for c in DocChunker(chunk_size=1000).process_document(str(tmp_path / "terms.pdf"))]
+    assert len(chunks) == 3
+    assert chunks[0].startswith("H1: Terms part 1\n---\nMarlow Supply")
+    assert "Marlow Supply" not in chunks[1] + chunks[2]

@@ -18,6 +18,7 @@ import pdfplumber
 from pdfplumber.utils import extract_text, extract_words
 
 from docchunker.processors.hierarchy import build_hierarchy
+from docchunker.processors.document_chunker import DocumentChunker
 from docchunker.processors.pdf_layout import (
     backgrounds,
     Line,
@@ -128,7 +129,11 @@ class PdfParser:
                                        "page": item.lines[0].page + 1, "children": []})
             else:
                 inside.append(item)
-        return [*outside["header"], *build_hierarchy(self._to_elements(inside)), *outside["footer"]]
+        # A long footer, such as the details of a company, stays at the end.
+        body = build_hierarchy(self._to_elements(inside))
+        if sum(len(line["content"]) for line in outside["footer"]) > DocumentChunker.MAX_SCRAP:
+            return [*outside["header"], *body, *outside["footer"]]
+        return [*outside["header"], *outside["footer"], *body]
 
     @staticmethod
     def _open(file_input: Any) -> tuple[Any, Any]:
