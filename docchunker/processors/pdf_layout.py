@@ -269,6 +269,35 @@ def _beside_several_lines(words: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return found if len(found) < 0.5 * len(words) else []
 
 
+def without_fifth_lines(words: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Words of a page without the numbers 5, 10, 15 that patents print beside
+    every fifth line, mostly between two columns of text.
+
+    They stand below each other at the same distance, with other lines between
+    them. The rows of a table and the marks of an axis have none there.
+    """
+    numbers = sorted((w for w in words if re.fullmatch(r"[1-9]?[05]", w["text"]) and w["text"] != "0"),
+                     key=lambda w: w["top"])
+    found: set[int] = set()
+    for first in numbers:
+        if id(first) in found:
+            continue
+        series = [first]
+        for word in numbers:
+            steps = (int(word["text"]) - int(series[-1]["text"])) // 5
+            if 0 < steps < 4 and abs(word["x1"] - first["x1"]) < 0.5 * (first["bottom"] - first["top"]) \
+                    and 3 * steps < (word["top"] - series[-1]["top"]) / (word["bottom"] - word["top"]) < 8 * steps:
+                series.append(word)
+        if len(series) < 4:
+            continue
+        if sum(w["text"].isdigit() and abs(w["x1"] - first["x1"]) < 1.5 for w in words) > 1.5 * len(series):
+            continue  # every line has a number
+        lines = {round(w["bottom"]) for w in words if series[0]["top"] < w["top"] < series[-1]["top"]}
+        if len(lines) > 3 * (int(series[-1]["text"]) - int(first["text"])) / 5:
+            found.update(map(id, series))
+    return [word for word in words if id(word) not in found]
+
+
 def without_line_numbers(words: list[dict[str, Any]], margins: list[float]) -> list[dict[str, Any]]:
     """Words of a page without the line numbers that contracts, court papers
     and manuscripts carry in the left margin.
@@ -762,6 +791,10 @@ def _names_above(row: list[dict[str, Any]], columns: list[tuple[float, float]], 
     return cells if sum(map(bool, cells)) >= 0.5 * (len(columns) - 1) else None
 
 
+#: "3.", "(iv)" or a bullet, in front of the items of a list
+_LIST_NUMBER = re.compile(r"[(\[]?(\d{1,3}|[ivx]{1,4}|[a-z])[.)\]]|[•–-]")
+
+
 def open_tables(words: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Tables that are laid out with white space only.
 
@@ -809,7 +842,9 @@ def open_tables(words: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if sum(count > 1 for count in filled) < 0.7 * len(texts):
             continue
         if compact:
-            average = [sum(len(cells[i]) for cells in texts) / len(texts) for i in range(len(columns))]
+            # The numbers of a list beside a column of text are no such codes.
+            average = [sum(len(cells[i]) for cells in texts) / len(texts) for i in range(len(columns)) if not i or not all(
+                _LIST_NUMBER.fullmatch(word) for cells in texts for word in cells[i].split())]
             is_table = len(texts) >= 3 and min(average) <= 12
         else:
             # One row is mostly a stretched line or the labels of a chart, unless

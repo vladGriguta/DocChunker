@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   contract: the column names were lost, and other text above the table was taken for them.
 - Text below the last drawn line of a PDF table, such as the address in a footer, was read as a part of
   the last row.
+- Patents: the numbers 5, 10, 15 beside every fifth line, mostly between two columns, stood in the middle
+  of the sentences.
+- PDF pages where a numbered list stands beside a column of text, such as the references of a paper, were
+  taken for a table.
 
 ## [0.5.8] - 2026-12-25
 
