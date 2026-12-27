@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-27
+
+This release adds a document loader for LangChain and reads patents, papers and some invoices better.
+Chunks change in part of the files, mostly PDFs and a few Word files with a short line above the first
+heading, so rebuild the index for those.
+
 ### Added
 - `docchunker.langchain`: `DocChunkerLoader` and `DocChunkerParser`, a LangChain document loader and
   blob parser. Install with `pip install "docchunker[langchain]"`. The library itself needs nothing new.
