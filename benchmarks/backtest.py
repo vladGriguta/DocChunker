@@ -439,6 +439,7 @@ RULES: dict[str, Callable[[], None]] = {
     "split_cell": _replace("pdf_parser", "split_cell", lambda *a: None),
     "stacked_records": _replace("pdf_parser", "stacked_records", lambda *a: None),
     "without_line_numbers": _replace("pdf_parser", "without_line_numbers", lambda words, margins: words),
+    "without_fifth_lines": _replace("pdf_parser", "without_fifth_lines", lambda words: words),
     "_are_labels": _replace("pdf_layout", "_are_labels", lambda *a: False),
     "_beside_several_lines": _replace("pdf_layout", "_beside_several_lines", lambda *a: []),
     "_goes_on": _replace("pdf_named_tables", "_goes_on", lambda *a: None),

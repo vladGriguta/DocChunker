@@ -44,6 +44,7 @@ from docchunker.processors.pdf_layout import (
     turned_upright,
     usual_leading,
     without_doubles,
+    without_fifth_lines,
     without_line_numbers,
     words_of,
 )
@@ -178,7 +179,7 @@ class PdfParser:
         chars, unreadable = mark_unreadable(chars)
         chars, slanted = split_off_slanted(without_doubles(chars))
         words = extract_words(chars, x_tolerance_ratio=0.15, return_chars=True)
-        upright = without_line_numbers([w for w in words if w["upright"]], margins)
+        upright = without_fifth_lines(without_line_numbers([w for w in words if w["upright"]], margins))
         tables, in_tables = self._extract_tables(page.page_number, drawn_tables or [], upright, chars, strokes,
                                                  float(page.height), before)
         regions = reading_regions([w for w in upright if id(w) not in in_tables])
