@@ -909,7 +909,11 @@ dependencies = [
 dev = [
     { name = "black" },
     { name = "isort" },
+    { name = "langchain-core" },
     { name = "mypy" },
+    { name = "numpy", version = "2.2.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.11.*'" },
+    { name = "numpy", version = "2.5.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "python-docx" },
@@ -923,6 +927,9 @@ examples = [
     { name = "notebook" },
     { name = "openai" },
 ]
+langchain = [
+    { name = "langchain-core" },
+]
 stemming = [
     { name = "snowballstemmer" },
 ]
@@ -934,9 +941,12 @@ requires-dist = [
     { name = "isort", marker = "extra == 'dev'", specifier = ">=5.12.0" },
     { name = "langchain", marker = "extra == 'examples'", specifier = ">=0.3.0" },
     { name = "langchain-community", marker = "extra == 'examples'", specifier = ">=0.3.0" },
+    { name = "langchain-core", marker = "extra == 'dev'", specifier = ">=0.3.0" },
+    { name = "langchain-core", marker = "extra == 'langchain'", specifier = ">=0.3.0" },
     { name = "lxml", specifier = ">=4.9.3" },
     { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.5.1" },
     { name = "notebook", marker = "extra == 'examples'", specifier = ">=7.4.0" },
+    { name = "numpy", marker = "extra == 'dev'", specifier = ">=1.26.0" },
     { name = "openai", marker = "extra == 'examples'", specifier = ">=1.80.0" },
     { name = "pdfplumber", specifier = ">=0.11.5" },
     { name = "pypdfium2", specifier = ">=4.18.0" },
@@ -948,7 +958,7 @@ requires-dist = [
     { name = "snowballstemmer", marker = "extra == 'dev'", specifier = ">=2.2.0" },
     { name = "snowballstemmer", marker = "extra == 'stemming'", specifier = ">=2.2.0" },
 ]
-provides-extras = ["stemming", "dev", "examples"]
+provides-extras = ["langchain", "stemming", "dev", "examples"]
 
 [[package]]
 name = "exceptiongroup"
