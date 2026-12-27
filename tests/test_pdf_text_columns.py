@@ -38,8 +38,8 @@ def test_numbered_list_beside_a_column_of_text(text_of):
 
 
 def test_page_header_and_footer_make_no_chunk_of_their_own(tmp_path):
-    pages = [[(50, 40, "Marlow Supply", 8), (50, 90, f"Terms part {n}", 16, True),
-              *((50, 120 + 12 * i, f"{line} {n}") for i, line in enumerate(LEFT)), (50, 815, f"Marlow Supply, page {n} of 3", 7)]
+    pages = [[(50, 40, "Marlow Supply", 8), (50, 130, f"Terms part {n}", 16, True),
+              *((50, 160 + 12 * i, f"{line} {n}") for i, line in enumerate(LEFT)), (50, 815, f"Marlow Supply, page {n} of 3", 7)]
              for n in (1, 2, 3)]
     make_pdf(tmp_path / "terms.pdf", pages)
     chunks = [c.text for c in DocChunker(chunk_size=1000).process_document(str(tmp_path / "terms.pdf"))]
