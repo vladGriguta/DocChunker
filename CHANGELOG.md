@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- A short header, footer or letterhead no longer makes a chunk of its own, such as "Marlow Supply, page 1
+  of 2". It stands in the first chunk, under the first heading. The same goes for a short line above
+  the first heading of a Word file, unless it is a sentence.
+
 ### Fixed
 - PDF tables with a line of its own between the column names and the first row, such as the number of a
   contract: the column names were lost, and other text above the table was taken for them.

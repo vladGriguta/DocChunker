@@ -87,6 +87,14 @@ class _Output:
                 pieces.append(piece)
             else:
                 pieces[-1] = joined
+        # The name of a company above the title of a document answers nothing
+        # alone. It goes under the title.
+        if len(pieces) > 1 and pieces[0].is_text and not any(pieces[0].headings) and any(pieces[1].headings) \
+                and len(pieces[0].content) <= DocumentChunker.MAX_SCRAP \
+                and not pieces[0].content.rstrip().endswith((".", "!", "?", ":")):
+            joined = self._join(pieces[0]._replace(headings=pieces[1].headings), pieces[1])
+            if joined is not None:
+                pieces[:2] = [joined]
         return pieces
 
     def _is_short(self, piece: _Piece) -> bool:
@@ -155,6 +163,9 @@ class DocumentChunker:
     #: A line that introduces a list or table is repeated in each of its chunks
     #: unless it takes more than this share of the chunk.
     MAX_LEAD_IN_SHARE = 1 / 3
+    #: Text above the first heading that is not longer, and no sentence, goes
+    #: under that heading.
+    MAX_SCRAP = 120
 
     def __init__(self, chunk_size: int = 1000, num_overlapping_elements: int = 0, min_chunk_size: int | None = None):
         if chunk_size < 1:

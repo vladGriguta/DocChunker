@@ -235,7 +235,14 @@ class TestVisibleText:
         doc.sections[0].footer.paragraphs[0].text = "Page 1 of 3"
         doc.add_heading("Scope", 1)
         doc.add_paragraph("Text.")
-        assert [c.text for c in chunk(doc)] == ["Contract no. 45/2027", "H1: Scope\n---\nText."]
+        assert [c.text for c in chunk(doc)] == ["H1: Scope\n---\nContract no. 45/2027\n\nText."]
+
+    def test_introduction_above_the_first_heading_stands_alone(self):
+        doc = Document()
+        doc.add_paragraph("This policy covers the premises named in the schedule.")
+        doc.add_heading("Scope", 1)
+        doc.add_paragraph("Text.")
+        assert len(chunk(doc)) == 2
 
     def test_table_of_contents_is_left_out(self):
         """It repeats every heading and would match every question."""
