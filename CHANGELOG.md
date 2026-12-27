@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `docchunker.langchain`: `DocChunkerLoader` and `DocChunkerParser`, a LangChain document loader and
+  blob parser. Install with `pip install "docchunker[langchain]"`. The library itself needs nothing new.
+
 ### Changed
 - A short header, footer or letterhead no longer makes a chunk of its own, such as "Marlow Supply, page 1
   of 2". It stands in the first chunk, under the first heading. The same goes for a short line above
