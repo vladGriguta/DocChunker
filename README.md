@@ -58,7 +58,7 @@ For Claude Desktop, Cursor and most others, in the MCP settings:
 | `search` | The passages that match a question, in one file or in a whole folder |
 | `read` | The full wording from a passage on |
 
-It only reads. No model is downloaded and the server sends nothing out, but what a tool returns goes to the assistant you use. The search matches words, not meaning, and the assistant is told to try the words of the document. [More on setup](https://docchunker.com/docs/mcp).
+It only reads. No model is downloaded and the server sends nothing out, but what a tool returns goes to the assistant you use. The search matches words, not meaning, and the assistant is told to try the words of the document. [More on setup](https://docchunker.com/docs/mcp). If you prefer a skill to a server, [skills/docchunker](https://github.com/vladGriguta/DocChunker/tree/main/skills/docchunker) teaches Claude to use the command line instead.
 
 <!-- mcp-name: io.github.vladGriguta/docchunker -->
 

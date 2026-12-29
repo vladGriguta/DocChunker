@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Rebuild the index for Word contracts that have a cover page. Other files give the same chunks as before.
 
+### Added
+- The command line and the MCP server say which tracked changes in a Word file are still waiting for a
+  decision, such as removed "30", added "45". The chunks show them as accepted, as before.
+- A skill for Claude in `skills/docchunker`.
+
 ### Fixed
 - Clause numbers one too high ("9.4" for "8.4") in Word files where the section break before the first
   clause stands alone in a paragraph with a numbered heading style. Two of the Common Paper contract

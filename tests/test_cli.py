@@ -44,6 +44,25 @@ def test_a_scanned_page_is_reported_apart_from_the_chunks() -> None:
     assert len(json.loads(run.stdout)) == 1
 
 
+def test_pending_tracked_changes_are_named(tmp_path: Path) -> None:
+    docx = pytest.importorskip("docx")
+    from docx.oxml import parse_xml
+    from docx.oxml.ns import nsdecls
+
+    document = docx.Document()
+    paragraph = document.add_paragraph("The Customer pays within ")
+    who = f'{nsdecls("w")} w:id="1" w:author="Lawyer"'
+    paragraph._p.append(parse_xml(f"<w:del {who}><w:r><w:delText>30</w:delText></w:r></w:del>"))
+    paragraph._p.append(parse_xml(f"<w:ins {who}><w:r><w:t>45</w:t></w:r></w:ins>"))
+    paragraph.add_run(" days.")
+    document.save(str(tmp_path / "contract.docx"))
+
+    run = subprocess.run([sys.executable, "-m", "docchunker", str(tmp_path / "contract.docx")],
+                         capture_output=True, text=True, check=True)
+    assert "within 45 days." in run.stdout
+    assert 'removed "30", added "45"' in run.stderr
+
+
 def test_server_json_matches_the_package() -> None:
     """The MCP registry refuses a version or a name that PyPI does not show."""
     server = json.loads((ROOT / "server.json").read_text(encoding="utf-8"))
