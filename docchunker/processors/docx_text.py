@@ -485,6 +485,14 @@ class Numbering:
         properties = paragraph.find(W_PPR)
         return properties.find(qn("w:numPr")) if properties is not None else None
 
+    @staticmethod
+    def _only_ends_section(paragraph: Any) -> bool:
+        """Word keeps a section break in a paragraph. When there is nothing else in it, no number is
+        printed for it or counted, even if its style is a numbered heading."""
+        properties = paragraph.find(W_PPR)
+        return (properties is not None and properties.find(qn("w:sectPr")) is not None
+                and paragraph.find(qn("w:r")) is None and not "".join(paragraph.itertext()).strip())
+
     def is_direct(self, paragraph: Any) -> bool:
         """True when the paragraph itself, not its style, sets the numbering."""
         return self._own(paragraph) is not None
@@ -497,7 +505,7 @@ class Numbering:
     def advance(self, paragraph: Any) -> ListPosition | None:
         """Count this paragraph and return its place. Call once per paragraph."""
         position = self.position(paragraph)
-        if position is None:
+        if position is None or self._only_ends_section(paragraph):
             return None
         num_id, index = position
         levels = self._levels.get(num_id, {})

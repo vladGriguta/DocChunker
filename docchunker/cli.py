@@ -16,6 +16,7 @@ import warnings
 from pathlib import Path
 
 from docchunker import DocChunker, __version__
+from docchunker.processors.docx_changes import pending_changes
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -52,9 +53,12 @@ def main(argv: list[str] | None = None) -> int:
     path = Path(options.path)
     try:
         chunks = chunker.process_documents(path) if path.is_dir() else chunker.process_document(path)
+        changes = pending_changes(path) if path.is_file() and path.suffix.lower() != ".pdf" else None
     except (OSError, ValueError) as error:
         print(f"docchunker: {error}", file=sys.stderr)
         return 1
+    if changes:
+        print(f"docchunker: {changes}", file=sys.stderr)
     if hasattr(sys.stdout, "reconfigure"):  # Windows consoles are often not UTF-8
         sys.stdout.reconfigure(encoding="utf-8")
     try:
