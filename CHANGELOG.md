@@ -14,7 +14,8 @@ Rebuild the index for Word contracts that have a cover page. Other files give th
 ### Added
 - The command line and the MCP server say which tracked changes in a Word file are still waiting for a
   decision, such as removed "30", added "45". The chunks show them as accepted, as before.
-- A skill for Claude in `skills/docchunker`.
+- A skill for Claude in `skills/docchunker`, and a [comparison](benchmarks/claude.md) of Claude with and
+  without it.
 
 ### Fixed
 - Clause numbers one too high ("9.4" for "8.4") in Word files where the section break before the first
