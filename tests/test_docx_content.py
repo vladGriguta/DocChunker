@@ -87,6 +87,21 @@ class TestGeneratedNumbers:
         last = chunk(doc)[-1]
         assert last.metadata["headings"] == ["2 Terms", "2.1 Notice"]
 
+    def test_a_section_break_alone_takes_no_number(self):
+        """Common in contracts with a cover page: the break before the first clause
+        has the heading style, and every clause after it came out one too high."""
+        doc = Document()
+        define_numbering(doc, ("decimal", "%1."))
+        add_item(doc, "", 0)._p.pPr.append(parse_xml(f"<w:sectPr {W}/>"))
+        add_item(doc, "The Supplier provides the Service.", 0)
+        last = add_item(doc, "The Customer pays the fees.", 0)  # text and a break: this one counts
+        last._p.pPr.append(parse_xml(f"<w:sectPr {W}/>"))
+        add_item(doc, "The agreement ends after a year.", 0)
+        text = text_of(doc)
+        assert "1. The Supplier" in text
+        assert "2. The Customer" in text
+        assert "3. The agreement" in text
+
     def test_numbering_formats_and_restarts(self):
         doc = Document()
         define_numbering(doc, ("upperRoman", "%1."), ("lowerLetter", "%2)"), ("decimalZero", "%1-%3"))

@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-29
+
+Rebuild the index for Word contracts that have a cover page. Other files give the same chunks as before.
+
+### Fixed
+- Clause numbers one too high ("9.4" for "8.4") in Word files where the section break before the first
+  clause stands alone in a paragraph with a numbered heading style. Two of the Common Paper contract
+  templates have this. On 224 public Word files, all 2,765 generated numbers that could be compared
+  now agree with LibreOffice.
+
 ## [0.7.0] - 2026-12-29
 
 Chunks are the same as in 0.6.0, so an index does not have to be rebuilt.

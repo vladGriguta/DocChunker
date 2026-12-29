@@ -8,13 +8,13 @@
     "source": "github"
   },
   "websiteUrl": "https://docchunker.com/docs",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "packages": [
     {
       "registryType": "pypi",
       "registryBaseUrl": "https://pypi.org",
       "identifier": "docchunker",
-      "version": "0.7.0",
+      "version": "0.7.1",
       "runtimeHint": "uvx",
       "runtimeArguments": [
         { "type": "named", "name": "--with", "value": "mcp>=2.0.0,<3" }
