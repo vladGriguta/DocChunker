@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-29
+
+Chunks are the same as in 0.6.0, so an index does not have to be rebuilt.
+
+### Added
+- An MCP server, so that Claude, Cursor, VS Code and other assistants can search and read Word and PDF
+  files: `uvx "docchunker[mcp]" mcp`. The library itself needs nothing new.
+- A command line: `docchunker contract.docx` prints the chunks, with `--json` their metadata too.
+
 ## [0.6.0] - 2026-12-27
 
 This release adds a document loader for LangChain and reads patents, papers and some invoices better.

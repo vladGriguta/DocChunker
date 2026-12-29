@@ -1,0 +1,28 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.vladGriguta/docchunker",
+  "title": "DocChunker",
+  "description": "Search and read Word and PDF files with clause numbers, table columns and pages kept.",
+  "repository": {
+    "url": "https://github.com/vladGriguta/DocChunker",
+    "source": "github"
+  },
+  "websiteUrl": "https://docchunker.com/docs",
+  "version": "0.7.0",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "registryBaseUrl": "https://pypi.org",
+      "identifier": "docchunker",
+      "version": "0.7.0",
+      "runtimeHint": "uvx",
+      "runtimeArguments": [
+        { "type": "named", "name": "--with", "value": "mcp>=2.0.0,<3" }
+      ],
+      "packageArguments": [
+        { "type": "positional", "value": "mcp" }
+      ],
+      "transport": { "type": "stdio" }
+    }
+  ]
+}

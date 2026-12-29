@@ -32,6 +32,36 @@ H1: 1 Services
 
 The list did not fit in one chunk. This middle part still says which section and clause it belongs to, and that these things are **not** included. The numbers are not typed in the file: Word generates them, and they are what people search for.
 
+To see the chunks of your own file, run `docchunker contract.docx`, or `uvx docchunker contract.docx` without installing it.
+
+## In Claude, Cursor and VS Code
+
+DocChunker is also an MCP server, so an assistant can search and read the Word and PDF files on your computer and quote the clause or page it found. It needs [uv](https://docs.astral.sh/uv/getting-started/installation/). For Claude Code:
+
+```bash
+claude mcp add docchunker -- uvx "docchunker[mcp]" mcp
+```
+
+For Claude Desktop, Cursor and most others, in the MCP settings:
+
+```json
+{
+  "mcpServers": {
+    "docchunker": { "command": "uvx", "args": ["docchunker[mcp]", "mcp"] }
+  }
+}
+```
+
+| Tool | |
+|---|---|
+| `outline` | The sections of a document, or the files of a folder |
+| `search` | The passages that match a question, in one file or in a whole folder |
+| `read` | The full wording from a passage on |
+
+It only reads. No model is downloaded and the server sends nothing out, but what a tool returns goes to the assistant you use. The search matches words, not meaning, and the assistant is told to try the words of the document. [More on setup](https://docchunker.com/docs/mcp).
+
+<!-- mcp-name: io.github.vladGriguta/docchunker -->
+
 ## What it takes care of
 
 **In Word files**
