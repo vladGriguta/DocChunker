@@ -43,7 +43,7 @@ langchain = [
     "langchain-core>=0.3.0",
 ]
 mcp = [
-    "mcp>=2.0.0,<3; python_version >= '3.11'",
+    "mcp>=2.0.0,<3",
 ]
 stemming = [
     "snowballstemmer>=2.2.0",
@@ -59,7 +59,7 @@ dev = [
     "python-docx>=1.1.0",
     "langchain-core>=0.3.0",
     "numpy>=1.26.0",
-    "mcp>=2.0.0,<3; python_version >= '3.11'",
+    "mcp>=2.0.0,<3",
 ]
 examples = [
     "notebook>=7.4.0",

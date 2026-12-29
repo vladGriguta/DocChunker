@@ -8,11 +8,9 @@ from pathlib import Path
 
 import pytest
 
-pytest.importorskip("mcp", reason="the MCP package needs Python 3.11")
+from mcp import Client, StdioServerParameters
 
-from mcp import Client, StdioServerParameters  # noqa: E402
-
-from docchunker import DocChunker, mcp_server  # noqa: E402
+from docchunker import DocChunker, mcp_server
 
 ROOT = Path(__file__).parent.parent
 WORD = ROOT / "data" / "samples" / "complex_document.docx"

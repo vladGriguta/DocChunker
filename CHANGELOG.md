@@ -13,7 +13,7 @@ Chunks are the same as in 0.6.0, so an index does not have to be rebuilt.
 
 ### Added
 - An MCP server, so that Claude, Cursor, VS Code and other assistants can search and read Word and PDF
-  files: `uvx "docchunker[mcp]" mcp`. It needs Python 3.11, the library itself still runs on 3.10.
+  files: `uvx "docchunker[mcp]" mcp`. The library itself needs nothing new.
 - A command line: `docchunker contract.docx` prints the chunks, with `--json` their metadata too.
 
 ## [0.6.0] - 2026-12-27

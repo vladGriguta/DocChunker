@@ -27,7 +27,7 @@ try:
     from mcp.types import ToolAnnotations
     from pydantic import Field
 except ImportError as error:
-    raise ImportError('This needs Python 3.11 and the MCP package: pip install "docchunker[mcp]"') from error
+    raise ImportError('This needs the MCP package: pip install "docchunker[mcp]"') from error
 
 from docchunker.chunker import DocChunker
 from docchunker.evaluation import Bm25Retriever
