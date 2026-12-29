@@ -4,11 +4,11 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "docchunker"
-version = "0.6.0"
+version = "0.7.0"
 description = "Document chunking library for RAG: splits DOCX and PDF files and keeps table headers, clause numbers, footnotes and headings"
 keywords = [
     "chunking", "document chunking", "text splitter", "rag", "retrieval-augmented generation",
-    "docx", "word", "pdf", "table extraction", "document parsing", "llm", "langchain", "llamaindex",
+    "docx", "word", "pdf", "table extraction", "document parsing", "llm", "langchain", "llamaindex", "mcp",
 ]
 readme = "README.md"
 requires-python = ">=3.10"
@@ -42,6 +42,9 @@ dependencies = [
 langchain = [
     "langchain-core>=0.3.0",
 ]
+mcp = [
+    "mcp>=2.0.0,<3; python_version >= '3.11'",
+]
 stemming = [
     "snowballstemmer>=2.2.0",
 ]
@@ -56,6 +59,7 @@ dev = [
     "python-docx>=1.1.0",
     "langchain-core>=0.3.0",
     "numpy>=1.26.0",
+    "mcp>=2.0.0,<3; python_version >= '3.11'",
 ]
 examples = [
     "notebook>=7.4.0",
@@ -64,6 +68,9 @@ examples = [
     "openai>=1.80.0",
     "faiss-cpu>=1.11.0",
 ]
+
+[project.scripts]
+docchunker = "docchunker.cli:main"
 
 [project.urls]
 "Homepage" = "https://docchunker.com/docs"
