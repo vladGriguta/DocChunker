@@ -32,7 +32,8 @@ from pathlib import Path
 
 def plain(text: str) -> str:
     text = unicodedata.normalize("NFKC", text).casefold()
-    return f" {' '.join(re.findall(r'[^\W_]+', text))} "
+    words = re.findall(r"[^\W_]+", text)
+    return " " + " ".join(words) + " "
 
 
 def tables(path: str) -> list[list[list[str]]]:
