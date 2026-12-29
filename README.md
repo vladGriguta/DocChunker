@@ -148,6 +148,8 @@ print(compare_configs("contract.docx", dataset, configs=[
 - Datasets can be loaded from JSON or YAML with `EvalDataset.from_file(...)`.
 - The built-in search is BM25, without any model. To test embeddings, pass any object with `index(chunks)` and `retrieve(query, k)`.
 
+To see whether the tables of a Word file survive the chunker you already use, run [table_check.py](https://github.com/vladGriguta/DocChunker/blob/main/benchmarks/table_check.py) on the file and its chunks. It counts the cells that still have their column and row names, and works with any tool.
+
 ### Languages other than English
 
 The search ignores case and diacritics, so "conditii" finds "condiții". For languages with many word endings, add a stemmer:

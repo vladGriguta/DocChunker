@@ -77,6 +77,14 @@ This is keyword search over 240 paragraphs. Search with embeddings was not measu
 - The first row is marked as header in Word. Without the mark DocChunker kept 99.6% in Word, because it did not repeat the header of one table.
 - The PDF repeats the header on every page, which helps the splitters that do not know what a table is.
 
+Run again on 29 December 2026 with DocChunker 0.7.1 and langchain-text-splitters 1.2.0: the same 100.0% and 21.6% of 44,183 cells in Word. Every value was in some chunk in both, so what is lost is the name of the column or of the row. Larger chunks help the plain splitter and overlap hardly does:
+
+| Chunk size, overlap | 1,000, 0 | 1,000, 200 | 2,000, 200 | 4,000, 400 |
+|---|---|---|---|---|
+| Readable, plain text and recursive splitter | 21.6% | 21.8% | 42.1% | 70.4% |
+
+To get this figure for a Word file of yours and the chunks of any tool, run `table_check.py`.
+
 ## 5. A merged first column
 
 `merged_table.py` builds a price list where the region is written once, in a cell merged over its eight rows, and counts the prices that stand in one chunk with their region and column names, out of 32.
