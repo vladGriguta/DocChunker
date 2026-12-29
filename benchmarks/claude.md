@@ -30,3 +30,5 @@ Four templates from Common Paper (cloud service, software licence, pilot and par
 > We're the customer under two agreements in this folder. In contract.docx: how can we leave for any reason, when do we have to pay the invoices, and what is the supplier not liable for? In cloud-service-agreement.docx: can the provider use our logo in its marketing, can it train AI on our data, and what do we get if it breaks its warranty? Cite the clause number for each of the six answers so I can quote them in an email.
 
 With the skill, the prompt starts with a request to use it. The Sonnet runs asked about one agreement at a time.
+
+The same question with models that run on a laptop: [local_models.md](local_models.md).
