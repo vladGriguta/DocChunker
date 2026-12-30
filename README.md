@@ -191,6 +191,8 @@ MIT. The libraries it installs are under MIT, BSD, Apache or similar licences, s
 
 ## Development
 
+If a file comes out wrong, a small example in [an issue](https://github.com/vladGriguta/DocChunker/issues/new?template=wrong-chunk.yml) helps the most. The known gaps and how to work on them are in [CONTRIBUTING.md](https://github.com/vladGriguta/DocChunker/blob/main/CONTRIBUTING.md).
+
 ```bash
 git clone https://github.com/vladGriguta/DocChunker
 cd DocChunker
