@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Chunks are the same as in 0.7.1.
+
+### Added
+- An engine and a chunker for LightRAG, which finds them by itself when both packages are installed.
+
 ## [0.7.1] - 2026-12-29
 
 Rebuild the index for Word contracts that have a cover page. Other files give the same chunks as before.
