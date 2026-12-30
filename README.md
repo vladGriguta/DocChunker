@@ -177,6 +177,15 @@ docs = DocChunkerLoader("contract.docx", chunk_size=1000).load()
 
 `DocChunkerParser` in the same module reads LangChain blobs, for uploads and files from storage. A complete example is in [examples/langchain_demo.py](https://github.com/vladGriguta/DocChunker/blob/main/examples/langchain_demo.py). With LlamaIndex: `TextNode(text=chunk.text, metadata=chunk.metadata)`.
 
+[LightRAG](https://github.com/HKUDS/LightRAG) (1.5.8 or later) finds DocChunker by itself when both are installed. Two settings in its `.env` turn it on:
+
+```bash
+LIGHTRAG_PARSER=docx:docchunker,pdf:docchunker
+CUSTOM_CHUNKER=docchunker
+```
+
+This suits text PDFs with long tables, such as invoices and statements, when you want no model and no extra service: every chunk of a table keeps its column names. For Word files LightRAG's `native` engine also reads clause numbers and is a good first choice, and scans need one of its OCR engines. `DOCCHUNKER_CHUNK_SIZE` sets the most characters in a chunk (2,400 by default).
+
 ## Limits
 
 - Text in scans and pictures is not read. You get a warning with the page numbers: run OCR first.
