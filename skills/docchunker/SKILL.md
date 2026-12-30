@@ -4,7 +4,7 @@ description: Use when reading, searching, comparing or quoting Word (.docx) or P
 ---
 # Read Word and PDF files with DocChunker
 
-Common converters lose what people cite. Word generates clause numbers when it draws the page, so python-docx leaves them out and pandoc can number the clauses differently. DocChunker works the numbers out, shows tracked changes as accepted and tells you which are pending, puts footnotes beside their sentence and repeats the column names of long tables.
+Word generates clause numbers when it draws the page and does not store them in the text, so python-docx returns the clauses without them and pandoc can number them differently. DocChunker works the numbers out, shows tracked changes as accepted and tells you which are pending, puts footnotes beside their sentence and repeats the column names of long tables.
 
 ## Read a file
 

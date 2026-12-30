@@ -1,6 +1,6 @@
 # DocChunker
 
-A Python document chunking library for RAG. It splits Word (DOCX) and PDF files into chunks that keep table column names, clause numbers, footnotes and headings, and nothing a reader can see is dropped without telling you.
+A Python document chunking library for RAG. It splits Word (DOCX) and PDF files into chunks that keep table column names, clause numbers, footnotes and headings, and it warns you about pages it could not read. It is meant for contracts, invoices and files with long tables, where those details decide the answer.
 
 [Documentation](https://docchunker.com/docs) · [Benchmark](https://docchunker.com/benchmark) · [Try it on your own file](https://docchunker.com/studio)
 
@@ -89,43 +89,25 @@ It only reads. No model is downloaded and the server sends nothing out, but what
 - [Read automatic numbering from a .docx](https://docchunker.com/docs/python-docx-automatic-numbering), [tracked changes and template fields](https://docchunker.com/docs/python-docx-tracked-changes), [footnotes](https://docchunker.com/docs/python-docx-footnotes)
 - [Use it with LangChain](https://docchunker.com/docs/langchain) or [with LlamaIndex](https://docchunker.com/docs/llamaindex)
 
-## How it compares
+## When it helps, and when it doesn't
 
-Cells of 155 long Wikipedia tables that can still be read after chunking, meaning that one chunk holds the value, its column name and the first cell of its row:
+I wrote DocChunker for contracts, invoices, price lists and similar files. The clearest gain is on tables longer than a chunk, so this is the test I use for them: 155 long Wikipedia tables, where a cell counts as readable when one chunk holds the value, its column name and the first cell of its row.
 
 | | In Word | In PDF (50 tables) |
 |---|---|---|
-| **DocChunker 0.5.0** | **100.0%** | **99.4%** |
+| **DocChunker 0.5.0** | 100.0% | 99.4% |
 | Docling 2.159 | 99.1% | 98.2% |
-| Unstructured 0.27.40 | 23.9% | 32.7% |
-| LangChain loaders with its recursive splitter | 21.6% | 54.4% |
-| MarkItDown 0.1.10 with LangChain's Markdown splitter | 18.8% | 33.5% |
-| Chonkie 1.7.0 | 18.7% | 57.8% |
+| General splitters and converters (LangChain, Chonkie, MarkItDown, Unstructured) | 19% to 24% | 33% to 58% |
 
-Twelve facts someone could ask about in [one realistic contract](https://github.com/vladGriguta/DocChunker/blob/main/benchmarks/contract.py), and whether each tool leaves them findable in a chunk:
+The general tools keep nearly all the values too. They leave the table as it was written, which works well until it no longer fits in one chunk. The other case is contracts, where clause numbers, footnotes and tracked changes have to stay next to the sentence they belong to.
 
-| | Facts found |
-|---|---|
-| **DocChunker 0.5.0** | **12 of 12** |
-| Docling 2.159 | 10 of 12 |
-| Unstructured 0.27.40 | 10 of 12 |
-| MarkItDown 0.1.10 with LangChain's Markdown splitter | 9 of 12 |
-| LangChain `Docx2txtLoader` with its recursive splitter | 8 of 12 |
-| Chonkie 1.7.0 with the same loader | 8 of 12 |
-| DocChunker 0.4.0 | 4 of 12 |
+I would use something else in these cases:
 
-How much of the visible text reaches the chunks, on 491 public Word files from Apache POI and LibreOffice:
+- **Plain paragraphs**, such as articles and most reports: the text splitter you already have is most likely enough.
+- **Scans, images, slides or web pages**: Docling and Unstructured cover far more formats.
+- **PDF pages with several columns**, such as magazines and patents: Docling and plain text extraction kept the reading order more often in my test (90% against 85%).
 
-| | Words kept | Files losing more than a tenth |
-|---|---|---|
-| **DocChunker 0.5.0** | **99.0%** | **11%** |
-| MarkItDown | 97.8% | 17% |
-| LangChain `Docx2txtLoader` | 97.7% | 18% |
-| Unstructured | 97.6% | 18% |
-| Docling | 97.3% | 24% |
-| DocChunker 0.4.0 | 94.3% | 36% |
-
-These are tests made by the author of one of the tools, and the public files were also used to find bugs in it. [Method, limits and scripts](https://github.com/vladGriguta/DocChunker/blob/main/benchmarks/README.md) are in the repository, so you can check them or run them on your own files. If you need scans, images, slides or web pages, Docling and Unstructured cover far more formats.
+I maintain DocChunker and I chose these tests, so take them as a check of the cases it was written for and not as a ranking. The [benchmark page](https://docchunker.com/benchmark) has the figures for each tool and a contract with twelve facts, and the [method, limits and scripts](https://github.com/vladGriguta/DocChunker/blob/main/benchmarks/README.md) are in the repository, so you can run them on your own files.
 
 ## Measure it on your documents
 
