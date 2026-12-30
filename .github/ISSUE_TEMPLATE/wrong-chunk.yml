@@ -1,0 +1,31 @@
+name: A file comes out wrong
+description: A chunk has missing, misplaced or wrongly labelled text
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Issues are public. Please don't attach confidential files, a small example with invented names is enough.
+  - type: textarea
+    id: chunk
+    attributes:
+      label: The chunk as it came out
+      description: From `uvx docchunker your-file.docx` or from your code
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: file
+    attributes:
+      label: A small file that shows it
+      description: Drag a .docx or .pdf here, or describe how to make one
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: From `docchunker --version`
