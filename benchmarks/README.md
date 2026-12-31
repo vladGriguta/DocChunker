@@ -161,10 +161,29 @@ The blind third, 40 contracts and the reports with 291 questions. Embeddings are
 
 - **Contracts** are where DocChunker does well, and nothing in it was changed for them. Docling is level with it there: the differences are within chance.
 - **Financial reports** are where Docling does best. DocChunker lost the years above many tables. That was found with this test and fixed for the next version, so its second line has a home advantage. On the blind third, whose failures were not looked at, whole answers went from 77.6% to 91.1%.
-- "Whole" is kind to plain splitters on short pages. A chunk of 1,000 characters often holds a small table with its years at the top, and nobody checks whether a model can still tell which number belongs to which year. Section 6 checks that, as "named".
+- "Whole" is kind to plain splitters on short pages. A chunk of 1,000 characters often holds a small table with its years at the top. Section 8 asks whether a model can then still tell which number belongs to which year: it mostly can.
 - Docling reads pages with models and takes longer: 39.1 s for six of the reports on 4 cores, where DocChunker took 1.8 s and LangChain 0.5 s.
 - Each question searches its own document only. Questions whose answer could not be placed with certainty were left out, 747 of 1,663 in the reports, and that favours simple tables. The rules are in `datasets/`.
 - `retrieval.py score` prints 95% intervals for every difference, and the figures for 1,000 and 4,000 characters.
+
+## 8. Do small models answer better from these chunks?
+
+`answers.py` asks two local models for single numbers in the financial reports of section 7. They see the best chunks by keywords that fit in 2,000 characters. The questions and the scoring were fixed before any model ran. Run on 31 December 2026 with the next version of DocChunker.
+
+| Right answers | Qwen 3.5 2B, 200 questions | Gemma 4 E4B, 88 questions |
+|---|---|---|
+| DocChunker | 85.5% | 87.5% |
+| Docling | 90.0% | 93.2% |
+| LangChain, overlap of 200 | 88.0% | 94.3% |
+| Unstructured | 57.0% | not run |
+| The value and its names were in one chunk shown | 93.6% | 96.7% |
+| They were not | 30.9% | 36.4% |
+
+- **What counts is that the value and its names arrive together.** The last two lines leave Unstructured out.
+- **A label on every value made no clear difference here.** For the same question, a labelled value ("2019: 4,195") was right 1.4 points more often than one below its column name with Qwen (95% interval -2.5 to +5.0, without Unstructured) and 2.4 points less often with Gemma (-7.2 to +1.9). With Unstructured the figure for Qwen is +10.6 (+5.7 to +15.6), so that tool alone makes the difference.
+- With Gemma, DocChunker is behind the plain splitter by more than chance (1.1 to 12.8 points).
+- The documents have one or two pages, and most tables fit in one chunk with their column names. Longer tables, where a plain splitter leaves the names behind (section 4), were not tested with a model, and neither were contracts.
+- 160 of the 200 questions are single cells out of calculations, asked with a fixed sentence. The run with Gemma was planned for 120 questions and stopped at its time limit.
 
 ## Repeat them
 

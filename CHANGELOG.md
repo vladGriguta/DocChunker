@@ -19,7 +19,8 @@ Tables in financial reports read better. Chunks change for PDFs with such tables
 
 ### Added
 - `benchmarks/retrieval.py`: 2,301 questions about 404 public PDFs (TAT-DQA and CUAD), to compare
-  chunking tools by whether a search brings back the whole answer.
+  chunking tools by whether a search brings back the whole answer, and `benchmarks/answers.py`, which
+  lets a local model answer from the chunks.
 
 ## [0.8.0] - 2026-12-30
 
