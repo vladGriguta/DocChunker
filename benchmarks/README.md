@@ -128,6 +128,44 @@ Run on 25 December 2026 (DocChunker 0.6.0 on 27 December) with DocChunker 0.5.6 
 - DocChunker is behind in reading order on pages with several columns, mostly patents and magazines.
 - The invoices come from few programs, so many of them look alike.
 
+## 7. Questions about contracts and financial reports
+
+`retrieval.py` asks 2,301 questions about 404 public PDFs and checks whether a search brings back the whole answer. The answers were marked by the authors of the two datasets, not by us:
+
+- **Contracts:** 150 contracts and 1,385 questions from [CUAD](https://huggingface.co/datasets/theatticusproject/cuad) (CC BY 4.0). The answer is a passage that lawyers marked.
+- **Financial reports:** 254 documents of one or two pages and 916 questions from [TAT-DQA](https://huggingface.co/datasets/next-tat/TAT-DQA) (CC BY 4.0). The answer is a sentence, or a value with the names of its row and column.
+
+"Whole" means that one chunk holds all of the answer. "Found" means that it is also whole in the best chunks that fit in 2,000 characters, the same amount of text for every tool. Each document weighs the same. Run on 31 December 2026, with the versions at the top of this page except Chonkie 2.0.0.
+
+Keyword search (BM25):
+
+| | Contracts: whole | found | Reports, tables: whole | found | Reports, text: whole | found |
+|---|---|---|---|---|---|---|
+| DocChunker 0.8.0, first run | 95.6% | 53.0% | 64.5% | 58.9% | 96.3% | 91.7% |
+| DocChunker, next version | 95.6% | 53.0% | 87.3% | 77.9% | 96.3% | 91.7% |
+| Docling | see below | | 98.1% | 81.6% | 98.8% | 94.2% |
+| LangChain | 83.7% | 42.4% | 87.7% | 83.4% | 88.2% | 84.6% |
+| LangChain, overlap of 200 | 91.3% | 45.4% | 94.4% | 90.1% | 95.5% | 90.7% |
+| Chonkie | 82.6% | 41.9% | 88.4% | 84.2% | 88.0% | 84.5% |
+| MarkItDown | 79.9% | 40.4% | 68.5% | 58.9% | 88.2% | 84.5% |
+| Unstructured | 88.1% | 46.0% | 67.3% | 62.7% | 93.8% | 90.8% |
+
+The blind third, 40 contracts and the reports with 291 questions. Embeddings are bge-small-en-v1.5:
+
+| | Contracts: whole | found, keywords | found, embeddings | Reports: whole | found, keywords | found, embeddings |
+|---|---|---|---|---|---|---|
+| DocChunker, next version | 96.5% | 54.6% | 65.0% | 91.1% | 86.1% | 85.9% |
+| Docling | 98.2% | 55.4% | 62.7% | 98.9% | 90.3% | 89.0% |
+| LangChain, overlap of 200 | 91.5% | 47.7% | 52.9% | 94.2% | 89.4% | 84.8% |
+| Unstructured | 86.4% | 47.0% | 49.6% | 81.1% | 77.7% | 76.4% |
+
+- **Contracts** are where DocChunker does well, and nothing in it was changed for them. Docling is level with it there: the differences are within chance.
+- **Financial reports** are where Docling does best. DocChunker lost the years above many tables. That was found with this test and fixed for the next version, so its second line has a home advantage. On the blind third, whose failures were not looked at, whole answers went from 77.6% to 91.1%.
+- "Whole" is kind to plain splitters on short pages. A chunk of 1,000 characters often holds a small table with its years at the top, and nobody checks whether a model can still tell which number belongs to which year. Section 6 checks that, as "named".
+- Docling reads pages with models and takes longer: 39.1 s for six of the reports on 4 cores, where DocChunker took 1.8 s and LangChain 0.5 s.
+- Each question searches its own document only. Questions whose answer could not be placed with certainty were left out, 747 of 1,663 in the reports, and that favours simple tables. The rules are in `datasets/`.
+- `retrieval.py score` prints 95% intervals for every difference, and the figures for 1,000 and 4,000 characters.
+
 ## Repeat them
 
 The commands are at the top of each script. Each tool needs its own virtual environment, because their dependencies conflict.

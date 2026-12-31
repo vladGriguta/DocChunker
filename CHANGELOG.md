@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Tables in financial reports read better. Chunks change for PDFs with such tables, so rebuild the index for those.
+
+### Fixed
+- PDF tables without lines in which every second row is coloured, as in most annual reports filed in the
+  US: each coloured row was read as a table of its own, without its column names.
+- Column names that stand a little above a PDF table, such as "2019" and "2018" over the amounts, also
+  when the title of the first rows or the sign of a currency stands in between.
+- A first row of amounts is no longer taken for column names when only that row has a "$" or a dash:
+  "FVPL: FVOCI | 10,875: 41,578" is now "FVOCI | 41,578".
+
+### Added
+- `benchmarks/retrieval.py`: 2,301 questions about 404 public PDFs (TAT-DQA and CUAD), to compare
+  chunking tools by whether a search brings back the whole answer.
+
 ## [0.8.0] - 2026-12-30
 
 Chunks are the same as in 0.7.1, so an index does not have to be rebuilt.

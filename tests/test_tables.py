@@ -159,3 +159,18 @@ def test_empty_merged_cell_beside_a_name_above_several_columns():
     rows = [["", MergedCell(""), "Symptoms", MergedCell("Symptoms")], ["", "", "Sleep", "Fatigue"],
             ["Model 1", "Low", "2.8", "1.9"], ["", "Middle", "1.4", "ref"], ["Model 2", "Low", "1.6", "0.9"]]
     assert table_element(rows, 0)["header"] == ["", "", "Symptoms Sleep", "Symptoms Fatigue"]
+
+
+def test_first_row_of_amounts_is_no_header_when_only_it_has_signs():
+    rows = [["Interest", "$", "1,520", "$", "980"], ["Rent", "", "410", "", "395"], ["Travel", "", "75", "", "—"]]
+    assert table_element(rows, 0)["header"] == []
+
+
+def test_a_dash_in_the_first_row_does_not_make_it_a_header():
+    rows = [["Acquisitions", "4.4", "—"], ["Settlements", "(0.4)", "(11.2)"], ["Balance", "4.0", "(11.2)"]]
+    assert table_element(rows, 0)["header"] == []
+
+
+def test_years_above_amounts_stay_the_header():
+    rows = [["", "2025", "2024"], ["Rent", "410", "395"], ["Travel", "75", "60"]]
+    assert table_element(rows, 0)["header"] == ["", "2025", "2024"]

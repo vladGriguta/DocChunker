@@ -19,6 +19,7 @@ from pdfplumber.utils import extract_text, extract_words
 
 from docchunker.processors.hierarchy import build_hierarchy
 from docchunker.processors.document_chunker import DocumentChunker
+from docchunker.processors.pdf_column_names import names_above, without_stripes
 from docchunker.processors.pdf_layout import (
     backgrounds,
     Line,
@@ -239,6 +240,7 @@ class PdfParser:
         """
         tables: list[dict[str, Any]] = []
         used: set[int] = set()
+        drawn = without_stripes(drawn, words)
         # A frame around the names alone does not make them a table of their own.
         grids = [t.bbox for t in drawn if len(t.rows) > 1 and len(t.rows[0].cells) > 1]
         for table in named_tables([w for w in words if id(w) not in used and not any(
@@ -287,7 +289,37 @@ class PdfParser:
                 used.update(id(word) for word in table.pop("words"))
                 table["rows"] = [TableRow(row, number) for row in table["rows"]]
                 tables.append(table)
+        for table in tables:
+            self._add_names_above(table, number, words, used)
         return tables, used
+
+    @staticmethod
+    def _add_names_above(table: dict[str, Any], number: int, words: list[dict[str, Any]], used: set[int]) -> None:
+        """Take in the column names that stand above a table without any."""
+        x0, top, x1, bottom = table["bbox"]
+        if table.get("header_rows") or table.get("form"):
+            return
+        if "cells" in table:
+            starts = sorted({cell[0] for cell in table["cells"]})
+            if table["named"]:
+                starts.insert(0, x0 - 1000)
+        else:
+            starts = table.get("starts", [])
+        if len(starts) != table["columns"]:
+            return
+        # Where the texts stand, as a drawn column may be much wider than they are.
+        columns = []
+        for start, end in zip(starts, [*starts[1:], x1 + 1]):
+            inside = [w for w in words if top - 1 <= (w["top"] + w["bottom"]) / 2 <= bottom + 1
+                      and start - 1 <= (w["x0"] + w["x1"]) / 2 < end - 1]
+            columns.append((min((w["x0"] for w in inside), default=start), max((w["x1"] for w in inside), default=start)))
+        free = [w for w in words if id(w) not in used]
+        names, title, taken = names_above(table["rows"], columns, top, free)
+        if names:
+            table["rows"] = [*(TableRow(row, number) for row in [*names, *title]), *table["rows"]]
+            table["header_rows"] = len(names)
+            table["bbox"] = (x0, min(w["top"] for w in taken), x1, bottom)
+            used.update(id(w) for w in taken)
 
     @staticmethod
     def _goes_below(above: dict[str, Any], table: Any, rows: list[TableRow]) -> bool:
