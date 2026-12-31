@@ -200,6 +200,9 @@ The same two models answered 195 questions about the contracts of section 7 that
 
 - **Whether the clause arrives whole decides the answer**, much more than the model does. Without it the models mostly said that the text does not give the answer.
 - DocChunker brought the whole clause for 112 of the 195 questions and the plain splitter for 89. In right answers the lead is smaller, 2.1 points with Qwen (95% interval -5.4 to +9.1) and 5.6 with Gemma (-1.5 to +12.6), so it may be chance. A short answer can often be read from half a clause.
+- **The same question both ways:** for 53 questions only one of DocChunker and the plain splitter brought the whole clause. Qwen was right 47 times with it and 11 times without, Gemma 53 and 14 times.
+- **Most clauses are lost in the search, not in the splitting.** With the plain splitter 174 of the 195 clauses are whole in some chunk, and the search brings 89 in 2,000 characters, 120 in 4,000 and 139 in 8,000. With DocChunker it is 188, then 112, 131 and 156. The models only saw the 2,000.
+- Without the whole clause Qwen gave a wrong answer in 15.3% of cases and Gemma in 6.5%. The larger model says more often that the text does not give it.
 - The first run with Qwen had examples such as "2 years" in the prompt, and the model copied them. They were removed, and the 66 questions about time were asked again.
 
 ## Repeat them
