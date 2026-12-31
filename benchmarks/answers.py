@@ -2,6 +2,7 @@
 
     python benchmarks/answers.py ask model.gguf answers.jsonl docchunker.json docling.json
     python benchmarks/answers.py score answers.jsonl
+    python benchmarks/answers.py ask model.gguf answers.jsonl docchunker.json --dataset contracts
 
 Needs ``pip install docchunker llama-cpp-python pypdfium2``, the chunks from tools.py for
 the files of ``retrieval.py list finance``, and a model of your own.
@@ -17,6 +18,11 @@ may say that the number is not there. What it was shown falls in one of three gr
 The questions are chosen before any model runs and without looking at the chunks: those
 of the dataset that ask for one number, and single cells out of its calculations, asked
 as "What is <row> for <column>?". At most three for each document.
+
+With ``--dataset contracts`` it asks three things of the contracts in CUAD that have a short
+answer written by a lawyer: whose law applies, for how long the contract is renewed, and how
+much notice stops the renewal. Here "whole" means that a passage which the lawyers marked
+stands in one chunk shown.
 """
 
 from __future__ import annotations
@@ -31,7 +37,7 @@ from random import Random
 from typing import Any
 
 from backtest import records
-from retrieval import Text, by_words, is_blind, letters, within
+from retrieval import Text, answered, by_words, is_blind, letters, within
 
 LIMIT = 2000
 PROMPT = """Text from a financial report:
@@ -63,6 +69,53 @@ def questions(count: int) -> list[dict[str, Any]]:
     return sorted(found, key=lambda q: _order(q["id"]))[:count]
 
 
+FORMS = {
+    "Governing Law": 'Reply with the name of the state or country only.',
+    "Renewal Term": 'Reply with the length of one renewal only, as a number and a unit of time.',
+    "Notice Period To Terminate Renewal": 'Reply with the length of the notice only, as a number and a unit of time.',
+}
+CONTRACT = """Text from a contract:
+
+{text}
+
+Question: {question}
+{form} If the text does not say it, reply "not given"."""
+_DAYS = {"day": 1, "week": 7, "month": 30, "year": 360}
+_WORDS = {word: number for number, word in enumerate(
+    "one two three four five six seven eight nine ten eleven twelve".split(), 1)}
+
+
+def lengths(text: str) -> set[int]:
+    """The lengths of time in a text, in days. A year is twelve months of thirty."""
+    text = re.sub(r"[a-z]+", lambda m: str(_WORDS.get(m[0], m[0])), text.lower())
+    return {int(n) * _DAYS[unit] for n, unit in re.findall(r"(\d+)\W*(?:calendar |business )?(day|week|month|year)", text)}
+
+
+def contract_questions(count: int) -> list[dict[str, Any]]:
+    import contracts
+
+    answers, found = contracts.short_answers(), []
+    for document in contracts.load():
+        for question in document["questions"]:
+            answer = answers[question["id"]]
+            if question["kind"] not in FORMS or not (
+                    re.search(r"[A-Za-z]{3}", answer) if question["kind"] == "Governing Law" else lengths(answer)):
+                continue
+            found.append({**question, "path": document["path"], "document": document["id"], "answer": answer})
+    return sorted(found, key=lambda q: _order(q["id"]))[:count]
+
+
+def contract_outcome(reply: str, question: dict[str, Any]) -> str:
+    if re.search(r"not (?:given|stated|specified)", reply.lower()) or not reply:
+        return "none"
+    if question["kind"] == "Governing Law":
+        # "New York; Delaware" names two, and both have to be there. "Ontario" is enough for "Ontario, Canada".
+        places = [letters(re.sub(r".*\bof (?!Columbia)", "", place.split(",")[0])) for place in question["answer"].split(";")]
+        given = letters(re.sub(r"\bP\.?R\.?C\b", "China", reply))
+        return "right" if all(place in given for place in places) else "wrong"
+    return "right" if lengths(reply) and lengths(reply) <= lengths(question["answer"]) else "wrong"
+
+
 def _order(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
@@ -91,7 +144,7 @@ def outcome(reply: str, cell: list[str]) -> str:
     return "right" if given == _numbers(cell[0]) else "wrong"
 
 
-def ask(model: str, out: Path, files: list[str], count: int) -> None:
+def ask(model: str, out: Path, files: list[str], count: int, contracts: bool) -> None:
     from jinja2 import Environment
     from llama_cpp import Llama
 
@@ -100,19 +153,23 @@ def ask(model: str, out: Path, files: list[str], count: int) -> None:
     done = {(a["id"], a["tool"]) for a in map(json.loads, out.read_text().splitlines())} if out.exists() else set()
     tools = {Path(name).stem: json.loads(Path(name).read_text(encoding="utf-8")) for name in files}
     with out.open("a", encoding="utf-8") as file:
-        for question in questions(count):
+        for question in contract_questions(count) if contracts else questions(count):
             for tool, results in tools.items():
-                if (question["id"], tool) in done:
+                if (question["id"], tool) in done or question["path"] not in results:
                     continue
                 chunks = [c for c in results[question["path"]].get("chunks", []) if c.strip()]
                 texts = within(LIMIT, chunks, by_words(chunks, [question["question"]])[0])
-                content = PROMPT.format(text="\n\n".join(t.plain for t in texts), question=question["question"])
+                shown = "\n\n".join(t.plain for t in texts)
+                content = CONTRACT.format(text=shown, question=question["question"], form=FORMS[question["kind"]]) \
+                    if contracts else PROMPT.format(text=shown, question=question["question"])
                 prompt = template.render(messages=[{"role": "user", "content": content}], add_generation_prompt=True,
                                          enable_thinking=False, bos_token="")
                 llm.reset()
                 reply = llm(prompt, temperature=0, max_tokens=40)["choices"][0]["text"].strip()
-                file.write(json.dumps({**question, "tool": tool, "reply": reply, "shown": group(question["cell"], texts),
-                                       "outcome": outcome(reply, question["cell"])}, ensure_ascii=False) + "\n")
+                file.write(json.dumps({**question, "tool": tool, "reply": reply, "shown": group(question["cell"], texts)
+                                       if not contracts else "whole" if answered(question, texts) else "missing",
+                                       "outcome": contract_outcome(reply, question) if contracts
+                                       else outcome(reply, question["cell"])}, ensure_ascii=False) + "\n")
                 file.flush()
 
 
@@ -155,9 +212,11 @@ def main() -> None:
     parser.add_argument("command", choices=("ask", "score"))
     parser.add_argument("files", nargs="+")
     parser.add_argument("--count", type=int, default=200, help="how many questions")
+    parser.add_argument("--dataset", choices=("finance", "contracts"), default="finance")
     options = parser.parse_args()
     if options.command == "ask":
-        ask(options.files[0], Path(options.files[1]), options.files[2:], options.count)
+        ask(options.files[0], Path(options.files[1]), options.files[2:], options.count,
+            options.dataset == "contracts")
     else:
         for name in options.files:
             print(name)

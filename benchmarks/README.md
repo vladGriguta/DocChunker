@@ -182,8 +182,25 @@ The blind third, 40 contracts and the reports with 291 questions. Embeddings are
 - **What counts is that the value and its names arrive together.** The last two lines leave Unstructured out.
 - **A label on every value made no clear difference here.** For the same question, a labelled value ("2019: 4,195") was right 1.4 points more often than one below its column name with Qwen (95% interval -2.5 to +5.0, without Unstructured) and 2.4 points less often with Gemma (-7.2 to +1.9). With Unstructured the figure for Qwen is +10.6 (+5.7 to +15.6), so that tool alone makes the difference.
 - With Gemma, DocChunker is behind the plain splitter by more than chance (1.1 to 12.8 points).
-- The documents have one or two pages, and most tables fit in one chunk with their column names. Longer tables, where a plain splitter leaves the names behind (section 4), were not tested with a model, and neither were contracts.
+- The documents have one or two pages, and most tables fit in one chunk with their column names. Longer tables, where a plain splitter leaves the names behind (section 4), were not tested with a model.
 - 160 of the 200 questions are single cells out of calculations, asked with a fixed sentence. The run with Gemma was planned for 120 questions and stopped at its time limit.
+
+### Contracts
+
+The same two models answered 195 questions about the contracts of section 7 that have a short answer written by a lawyer: whose law applies (129), how long one renewal lasts (42) and how much notice stops it (24).
+
+| Right answers | Qwen 3.5 2B | Gemma 4 E4B |
+|---|---|---|
+| DocChunker | 56.9% | 61.5% |
+| LangChain, overlap of 200 | 54.9% | 55.9% |
+| Docling, 56 questions of the blind third | 58.9% | 58.9% |
+| DocChunker, the same 56 | 58.9% | 60.7% |
+| The marked clause was whole in one chunk shown | 93.9% | 97.8% |
+| It was not | 15.8% | 16.7% |
+
+- **Whether the clause arrives whole decides the answer**, much more than the model does. Without it the models mostly said that the text does not give the answer.
+- DocChunker brought the whole clause for 112 of the 195 questions and the plain splitter for 89. In right answers the lead is smaller, 2.1 points with Qwen (95% interval -5.4 to +9.1) and 5.6 with Gemma (-1.5 to +12.6), so it may be chance. A short answer can often be read from half a clause.
+- The first run with Qwen had examples such as "2 years" in the prompt, and the model copied them. They were removed, and the 66 questions about time were asked again.
 
 ## Repeat them
 

@@ -33,6 +33,7 @@ Compare without spaces and case, with one kind of quotation mark, and without AN
 
 from __future__ import annotations
 
+import csv
 import hashlib
 import json
 import re
@@ -130,6 +131,7 @@ def fetch() -> None:
     """Downloads what is missing, then writes the questions anew."""
     _download(FILES, HOME / "files.json")
     _download(f"{CUAD}/CUAD_v1/CUAD_v1.json", HOME / "CUAD_v1.json")
+    _download(f"{CUAD}/CUAD_v1/master_clauses.csv", HOME / "master_clauses.csv")
     files = [file["rfilename"] for file in json.loads((HOME / "files.json").read_text(encoding="utf-8"))["siblings"]]
     # Three file names have a space or a dash more than the title.
     pdfs = {file.rsplit("/", 1)[1][:-4].rstrip(" -"): file for file in files if file.lower().endswith(".pdf")}
@@ -175,6 +177,19 @@ def load() -> list[dict[str, Any]]:
         raise SystemExit("No contracts yet. Run: python -I benchmarks/datasets/contracts.py")
     return [{"id": contract["id"], "path": str(HOME / "pdf" / f"{contract['id']}.pdf"), "questions": contract["questions"]}
             for contract in json.loads(file.read_text(encoding="utf-8"))]
+
+
+def short_answers() -> dict[str, str]:
+    """What the lawyers wrote down in a few words, such as "Nevada" or "90 days", by question."""
+    def letters(text: str) -> str:
+        return re.sub(r"[^a-z0-9]", "", re.sub(r"(?i)\.pdf$", "", text).lower())
+
+    with (HOME / "master_clauses.csv").open(encoding="utf-8", newline="") as file:
+        rows = {letters(row["Filename"]): {letters(name): value for name, value in row.items()} for row in csv.DictReader(file)}
+    contracts = json.loads((HOME / "CUAD_v1.json").read_text(encoding="utf-8"))["data"]
+    row_of = {_id(contract["title"]): rows.get(letters(contract["title"]), {}) for contract in contracts}
+    return {question["id"]: row_of[contract["id"]].get(letters(question["kind"] + "answer"), "").strip()
+            for contract in load() for question in contract["questions"]}
 
 
 # --- the evidence ----------------------------------------------------------
