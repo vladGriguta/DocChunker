@@ -128,6 +128,83 @@ Run on 25 December 2026 (DocChunker 0.6.0 on 27 December) with DocChunker 0.5.6 
 - DocChunker is behind in reading order on pages with several columns, mostly patents and magazines.
 - The invoices come from few programs, so many of them look alike.
 
+## 7. Questions about contracts and financial reports
+
+`retrieval.py` asks 2,301 questions about 404 public PDFs and checks whether a search brings back the whole answer. The answers were marked by the authors of the two datasets, not by us:
+
+- **Contracts:** 150 contracts and 1,385 questions from [CUAD](https://huggingface.co/datasets/theatticusproject/cuad) (CC BY 4.0). The answer is a passage that lawyers marked.
+- **Financial reports:** 254 documents of one or two pages and 916 questions from [TAT-DQA](https://huggingface.co/datasets/next-tat/TAT-DQA) (CC BY 4.0). The answer is a sentence, or a value with the names of its row and column.
+
+"Whole" means that one chunk holds all of the answer. "Found" means that it is also whole in the best chunks that fit in 2,000 characters, the same amount of text for every tool. Each document weighs the same. Run on 31 December 2026, with the versions at the top of this page except Chonkie 2.0.0.
+
+Keyword search (BM25):
+
+| | Contracts: whole | found | Reports, tables: whole | found | Reports, text: whole | found |
+|---|---|---|---|---|---|---|
+| DocChunker 0.8.0, first run | 95.6% | 53.0% | 64.5% | 58.9% | 96.3% | 91.7% |
+| DocChunker, next version | 95.6% | 53.0% | 87.3% | 77.9% | 96.3% | 91.7% |
+| Docling | see below | | 98.1% | 81.6% | 98.8% | 94.2% |
+| LangChain | 83.7% | 42.4% | 87.7% | 83.4% | 88.2% | 84.6% |
+| LangChain, overlap of 200 | 91.3% | 45.4% | 94.4% | 90.1% | 95.5% | 90.7% |
+| Chonkie | 82.6% | 41.9% | 88.4% | 84.2% | 88.0% | 84.5% |
+| MarkItDown | 79.9% | 40.4% | 68.5% | 58.9% | 88.2% | 84.5% |
+| Unstructured | 88.1% | 46.0% | 67.3% | 62.7% | 93.8% | 90.8% |
+
+The blind third, 40 contracts and the reports with 291 questions. Embeddings are bge-small-en-v1.5:
+
+| | Contracts: whole | found, keywords | found, embeddings | Reports: whole | found, keywords | found, embeddings |
+|---|---|---|---|---|---|---|
+| DocChunker, next version | 96.5% | 54.6% | 65.0% | 91.1% | 86.1% | 85.9% |
+| Docling | 98.2% | 55.4% | 62.7% | 98.9% | 90.3% | 89.0% |
+| LangChain, overlap of 200 | 91.5% | 47.7% | 52.9% | 94.2% | 89.4% | 84.8% |
+| Unstructured | 86.4% | 47.0% | 49.6% | 81.1% | 77.7% | 76.4% |
+
+- **Contracts** are where DocChunker does well, and nothing in it was changed for them. Docling is level with it there: the differences are within chance.
+- **Financial reports** are where Docling does best. DocChunker lost the years above many tables. That was found with this test and fixed for the next version, so its second line has a home advantage. On the blind third, whose failures were not looked at, whole answers went from 77.6% to 91.1%.
+- "Whole" is kind to plain splitters on short pages. A chunk of 1,000 characters often holds a small table with its years at the top. Section 8 asks whether a model can then still tell which number belongs to which year: it mostly can.
+- Docling reads pages with models and takes longer: 39.1 s for six of the reports on 4 cores, where DocChunker took 1.8 s and LangChain 0.5 s.
+- Each question searches its own document only. Questions whose answer could not be placed with certainty were left out, 747 of 1,663 in the reports, and that favours simple tables. The rules are in `datasets/`.
+- `retrieval.py score` prints 95% intervals for every difference, and the figures for 1,000 and 4,000 characters.
+
+## 8. Do small models answer better from these chunks?
+
+`answers.py` asks two local models for single numbers in the financial reports of section 7. They see the best chunks by keywords that fit in 2,000 characters. The questions and the scoring were fixed before any model ran. Run on 31 December 2026 with the next version of DocChunker.
+
+| Right answers | Qwen 3.5 2B, 200 questions | Gemma 4 E4B, 88 questions |
+|---|---|---|
+| DocChunker | 85.5% | 87.5% |
+| Docling | 90.0% | 93.2% |
+| LangChain, overlap of 200 | 88.0% | 94.3% |
+| Unstructured | 57.0% | not run |
+| The value and its names were in one chunk shown | 93.6% | 96.7% |
+| They were not | 30.9% | 36.4% |
+
+- **What counts is that the value and its names arrive together.** The last two lines leave Unstructured out.
+- **A label on every value made no clear difference here.** For the same question, a labelled value ("2019: 4,195") was right 1.4 points more often than one below its column name with Qwen (95% interval -2.5 to +5.0, without Unstructured) and 2.4 points less often with Gemma (-7.2 to +1.9). With Unstructured the figure for Qwen is +10.6 (+5.7 to +15.6), so that tool alone makes the difference.
+- With Gemma, DocChunker is behind the plain splitter by more than chance (1.1 to 12.8 points).
+- The documents have one or two pages, and most tables fit in one chunk with their column names. Longer tables, where a plain splitter leaves the names behind (section 4), were not tested with a model.
+- 160 of the 200 questions are single cells out of calculations, asked with a fixed sentence. The run with Gemma was planned for 120 questions and stopped at its time limit.
+
+### Contracts
+
+The same two models answered 195 questions about the contracts of section 7 that have a short answer written by a lawyer: whose law applies (129), how long one renewal lasts (42) and how much notice stops it (24).
+
+| Right answers | Qwen 3.5 2B | Gemma 4 E4B |
+|---|---|---|
+| DocChunker | 56.9% | 61.5% |
+| LangChain, overlap of 200 | 54.9% | 55.9% |
+| Docling, 56 questions of the blind third | 58.9% | 58.9% |
+| DocChunker, the same 56 | 58.9% | 60.7% |
+| The marked clause was whole in one chunk shown | 93.9% | 97.8% |
+| It was not | 15.8% | 16.7% |
+
+- **Whether the clause arrives whole decides the answer**, much more than the model does. Without it the models mostly said that the text does not give the answer.
+- DocChunker brought the whole clause for 112 of the 195 questions and the plain splitter for 89. In right answers the lead is smaller, 2.1 points with Qwen (95% interval -5.4 to +9.1) and 5.6 with Gemma (-1.5 to +12.6), so it may be chance. A short answer can often be read from half a clause.
+- **The same question both ways:** for 53 questions only one of DocChunker and the plain splitter brought the whole clause. Qwen was right 47 times with it and 11 times without, Gemma 53 and 14 times.
+- **Most clauses are lost in the search, not in the splitting.** With the plain splitter 174 of the 195 clauses are whole in some chunk, and the search brings 89 in 2,000 characters, 120 in 4,000 and 139 in 8,000. With DocChunker it is 188, then 112, 131 and 156. The models only saw the 2,000.
+- Without the whole clause Qwen gave a wrong answer in 15.3% of cases and Gemma in 6.5%. The larger model says more often that the text does not give it.
+- The first run with Qwen had examples such as "2 years" in the prompt, and the model copied them. They were removed, and the 66 questions about time were asked again.
+
 ## Repeat them
 
 The commands are at the top of each script. Each tool needs its own virtual environment, because their dependencies conflict.

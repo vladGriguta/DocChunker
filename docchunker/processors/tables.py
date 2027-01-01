@@ -44,6 +44,8 @@ _KINDS = (
 )
 
 
+_ONLY_SIGNS = " $€£-–—"
+
 #: What papers write around a number: "<0.001", "4.79±0.37", "0.35**", "2.1 (0.4)"
 _SIGNS = re.compile(r"^[<>≤≥=~↑↓]\s?(?=[\d.])|\s?±\s?[\d.,]+|(?<=\d)\s?\*+$|(?<=\d)\s?\([-–\d\s.,;%]+\)$")
 
@@ -91,7 +93,15 @@ def _has_column_names(rows: list[list[str]]) -> bool:
     if len(rows) == 1:
         return not any(is_value(cell) for cell in first)
     kinds = [_kind(cell) for cell in first]
-    return all(kind in ("", "text") for kind in kinds) or kinds != [_kind(cell) for cell in rows[1]]
+    if all(kind in ("", "text") for kind in kinds):
+        return True
+    below = next((row for row in rows[1:] if any(row[1:])), rows[1])
+    # A sign such as "$" or "—" stands in some rows only and says nothing.
+    pairs = [(kind, _kind(cell)) for kind, sign, cell in zip(kinds[1:], first[1:], below[1:])
+             if cell.strip(_ONLY_SIGNS) and sign.strip(_ONLY_SIGNS)]
+    if ("number", "number") in pairs and all(a == b for a, b in pairs):
+        return False
+    return kinds != [_kind(cell) for cell in rows[1]]
 
 
 def _names_go_on(rows: list[list[str]], index: int) -> bool:

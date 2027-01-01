@@ -17,11 +17,17 @@ WIDTH, HEIGHT = 595, 842
 
 
 def make_pdf(path, pages):
-    """``pages`` hold (x, y from the top, text[, size[, bold]]); a negative x is a right edge."""
+    """``pages`` hold (x, y from the top, text[, size[, bold]]); a negative x is a right edge.
+    ("box", left, top, right, bottom) colours a part of the page."""
     pdf = pdfium.PdfDocument.new()
     for texts in pages:
         page = pdf.new_page(WIDTH, HEIGHT)
-        for x, y, text, *style in texts:
+        for _, left, top, right, bottom in (item for item in texts if item[0] == "box"):
+            box_object = raw.FPDFPageObj_CreateNewRect(left, HEIGHT - bottom, right - left, bottom - top)
+            raw.FPDFPageObj_SetFillColor(box_object, 204, 238, 255, 255)
+            raw.FPDFPath_SetDrawMode(box_object, 1, 0)
+            raw.FPDFPage_InsertObject(page, box_object)
+        for x, y, text, *style in (item for item in texts if item[0] != "box"):
             size, bold = [*style, *(9, False)[len(style):]]
             text_object = raw.FPDFPageObj_NewTextObj(pdf, b"Helvetica-Bold" if bold else b"Helvetica", size)
             encoded = (text + "\0").encode("utf-16-le")
