@@ -187,6 +187,8 @@ The blind third, 40 contracts and the reports with 291 questions. Embeddings are
 
 ### Contracts
 
+[contracts.ipynb](contracts.ipynb) goes through this test step by step, with the results in it.
+
 The same two models answered 195 questions about the contracts of section 7 that have a short answer written by a lawyer: whose law applies (129), how long one renewal lasts (42) and how much notice stops it (24).
 
 | Right answers | Qwen 3.5 2B | Gemma 4 E4B |
